@@ -151,6 +151,32 @@ class MultiPidFallbackTests(unittest.TestCase):
         finally:
             obd.disconnect()
 
+    def test_one_lost_reply_keeps_multi_pid_mode(self):
+        bus = SimulatedCanBus()
+        obd = ObdClient(bus)
+        obd.connect()
+        try:
+            pids = [0x0C, 0x05, 0x0D, 0x04, 0x11, 0x06, 0x07, 0x0B]
+            send = bus._send
+            dropped = []
+
+            def drop_first_multi_pid_request(frame):
+                if not dropped and frame.data[0] > 2 and frame.data[1] == 0x01:
+                    dropped.append(frame)      # the car never hears this one
+                    return
+                send(frame)
+
+            bus._send = drop_first_multi_pid_request
+            obd.read_pids(pids)                # this cycle loses its reply
+            self.assertEqual(len(dropped), 1)
+            self.assertTrue(obd.multi_pid)     # silence is not an incompatibility
+
+            before = bus.multi_pid_requests
+            self.assertEqual(set(obd.read_pids(pids)), set(pids))
+            self.assertEqual(bus.multi_pid_requests - before, 2)   # still grouped
+        finally:
+            obd.disconnect()
+
     def test_stopped_read_cancels_without_waiting_for_timeout(self):
         import threading
         import time

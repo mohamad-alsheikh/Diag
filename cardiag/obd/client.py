@@ -220,19 +220,29 @@ class ObdClient:
             i += 1 + p.size
         return out, i == len(data)
 
-    def _query(self, ecu: int, pids: list[int], cancel_event=None) -> tuple[dict[int, bytes], bool]:
+    def _query(self, ecu: int, pids: list[int], cancel_event=None) -> tuple[dict[int, bytes], str]:
+        """Ask one ECU for some PIDs.
+
+        Returns (values, status) where status is
+          "ok"     - a complete, well-formed answer with every PID asked for
+          "silent" - no answer at all (a lost frame, or the car went away)
+          "bad"    - the ECU answered, but negatively, partially or garbled
+        Only "bad" says anything about what the ECU can handle.
+        """
         iso = self._require()
         replies = iso.request(bytes([0x01, *pids]), ecu_id=ecu, timeout=0.5,
                               cancel_event=cancel_event)
-        if not replies or any(r.is_negative for r in replies):
-            return {}, False
+        if not replies:
+            return {}, "silent"
+        if any(r.is_negative for r in replies):
+            return {}, "bad"
         parsed: dict[int, bytes] = {}
         complete = len(replies) == 1
         for reply in replies:
             values, well_formed = self._parse_mode01(reply.data)
             parsed.update(values)
             complete = complete and well_formed
-        return parsed, complete and set(parsed) == set(pids)
+        return parsed, "ok" if complete and set(parsed) == set(pids) else "bad"
 
     def read_pids(self, pids: list[int], ecu: int | None = None,
                   cancel_event=None) -> dict[int, object]:
@@ -259,13 +269,20 @@ class ObdClient:
                     break
                 continue
 
-            got, complete = self._query(ecu, group, cancel_event)
+            got, status = self._query(ecu, group, cancel_event)
             if cancel_event is not None and cancel_event.is_set():
                 break
-            if complete:
+            if status == "ok":
                 raw.update(got)
                 position += len(group)
                 continue
+            if status == "silent":
+                # No answer is not proof the ECU dislikes multi-PID requests:
+                # it is usually one lost frame or a lost connection. Keep
+                # multi-PID mode, end this cycle and let the caller count it
+                # as a missed cycle (the live loop checks the link).
+                log.info("ECU %X did not answer a multi-PID request; ending this cycle", ecu)
+                break
 
             self.multi_pid = False
             log.info("ECU %X returned a negative, partial or malformed multi-PID reply; "
