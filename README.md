@@ -1,8 +1,10 @@
-# CarDiag – Phase 1 (OBD2 over CAN)
+# CarDiag – OBD2 over CAN
 
-Multi-brand OBD2 diagnostics through a J2534 pass-thru cable.
-Phase 1 reads OBD2 fault codes, shows live data, reads the VIN, and offers an
-explicitly confirmed code-clear operation. It also writes a log of raw traffic.
+Multi-brand OBD2 diagnostics through a J2534 pass-thru cable. Read and diagnose
+only: no programming or flashing.
+It reads OBD2 fault codes, shows live data with a graph, reads the VIN, saves a
+PDF session report, and offers an explained, confirmed code-clear operation.
+Arabic (default) and English. It also writes a log of raw traffic.
 
 ## 1. What to install (one time)
 
@@ -24,7 +26,19 @@ py -3.12-32 -c "import struct; print(struct.calcsize('P')*8, 'bit')"
 
 It must print `32 bit`.
 
-No other packages are needed. The window uses tkinter, which comes with Python.
+Then install the three small packages used for the PDF report (run it from the
+project folder, see step 2):
+
+```powershell
+py -3.12-32 -m pip install -r requirements.txt
+```
+
+The window itself uses tkinter, which comes with Python. The PDF uses the Arial
+font already in Windows (`C:\Windows\Fonts`); no font is copied into the project.
+
+> `python-bidi` is pinned to 0.4.2 on purpose. Newer versions include a compiled
+> DLL that Windows Application Control blocked on this laptop
+> ("DLL load failed … Application Control policy has blocked this file").
 
 ### b) The cable driver
 Install the **Tactrix OpenPort 2.0 J2534 driver** from tactrix.com ("OpenPort 2.0
@@ -45,11 +59,21 @@ py -3.12-32 run_gui.py
 ```
 
 In the window, choose **Simulator (no car needed)** and click **Connect**.
-Live data uses a 0.2-second minimum cycle interval by default; adjust it in the
-Live data tab and watch the measured refresh rate. If a vehicle rejects a
-multi-PID reply, the app falls back to single-PID requests for the session.
-Before clearing codes, the app checks J2534 battery voltage when available and
-asks for confirmation if it is below 12.0 V or cannot be read.
+
+* **Language:** Arabic by default. Switch with the box at the top (العربية /
+  English). The choice is saved in `%APPDATA%\CarDiag\settings.json` and used next
+  time. All texts are in `cardiag/i18n/ar.json` and `en.json`.
+* **Fault codes** are grouped by type (stored, pending, permanent), then by
+  module. If a code has no description in the database, the window says so.
+* **Live data:** pick values on the side list, click **Start**. The table shows
+  value, unit, min and max. Choose one or two values under the table to draw them
+  on the graph (last 60 seconds). The cycle interval is 0.2 s minimum by default;
+  if a vehicle rejects a multi-PID reply, the app falls back to single-PID requests.
+* **Save report…** writes a PDF with date, battery voltage, codes and a live-data
+  snapshot. It asks first whether to include the VIN, since reports may be shared.
+* **Clear codes…** first checks the battery (warns below 12.0 V or if unknown), then
+  explains what will be erased (codes, freeze frame data, readiness monitors) and
+  that permanent codes stay until the car confirms the repair.
 
 ## 3. First test on a real car
 
@@ -95,9 +119,13 @@ diag/
 │  │  ├─ client.py            OBD2 modes 01, 03, 04, 07, 09, 0A + auto detect
 │  │  ├─ pids.py              live data formulas (RPM, temps, trims, ...)
 │  │  └─ dtc.py               fault code decoding + descriptions
-│  ├─ data/dtc/*.json         fault code descriptions (data, not code)
+│  ├─ data/dtc/<lang>/*.json  fault code descriptions, English and Arabic
+│  ├─ i18n/                   ar.json, en.json + right-to-left text helpers
+│  ├─ presentation.py         code grouping, value formatting (no window needed)
+│  ├─ report/                 session report: model.py (content), pdf.py (drawing)
+│  ├─ settings.py             remembered choices (language, report folder)
 │  ├─ sim/vehicle.py          pretend car for testing at the desk
-│  ├─ gui/app.py              the window
+│  ├─ gui/                    the window: app.py, widgets.py, dialogs.py
 │  ├─ probe.py                command-line test tool
 │  └─ applog.py               session log files
 ├─ tests/                     automatic tests (use the simulator)
@@ -117,5 +145,11 @@ DoIP (later) will be another transport under the same UDS layer.
 * **Any J2534 device.** The cable is chosen from the Windows registry, not
   hard-coded. A CarDAQ Plus 3 will appear in the list automatically once its
   driver is installed.
-* **Data files.** Fault code descriptions live in `cardiag/data/dtc/`. Brand
-  files and Arabic text can be added there later without changing code.
+* **Data files.** Fault code descriptions live in `cardiag/data/dtc/<lang>/`.
+  Brand files can be added there later without changing code.
+* **Right-to-left on Windows.** Tk draws text left-to-right unless told otherwise,
+  so each Arabic line is wrapped in invisible direction marks, and long texts
+  are line-broken by the program (Tk's own wrapping loses the marks). Layouts,
+  table columns and tabs are mirrored in Arabic. Logic that can be tested
+  without a window (translations, grouping, formatting, report content) is kept
+  outside `gui/`.

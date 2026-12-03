@@ -1,7 +1,11 @@
-"""Desktop GUI (tkinter, which comes with Python - nothing extra to install).
+"""Desktop GUI (tkinter, which comes with Python).
 
 All talking to the car happens on one background 'worker' thread so the window
 never freezes. Results come back to the window through a queue.
+
+All text comes from cardiag/i18n/<lang>.json. In Arabic the layout is mirrored
+(right-to-left): labels, buttons, table columns and tabs start on the right.
+Changing the language rebuilds the window from the data already read.
 """
 
 from __future__ import annotations
@@ -12,24 +16,36 @@ import queue
 import threading
 import time
 import tkinter as tk
-from tkinter import messagebox, ttk
+from collections import deque
+from datetime import datetime
+from pathlib import Path
+from tkinter import filedialog, ttk
 from tkinter.scrolledtext import ScrolledText
 
 from .. import __version__
 from ..applog import LOG_DIR, setup_logging
+from ..i18n import LANGUAGES, Translator
 from ..j2534 import PYTHON_BITS, J2534Error, list_devices
 from ..j2534 import constants as J2534
-from ..obd import ObdCommunicationError, PIDS, PROTOCOLS, ObdClient
+from ..obd import PIDS, PROTOCOLS, ObdClient, ObdCommunicationError, ObdError
+from ..presentation import (battery_text, clear_explanation, codes_summary, format_value,
+                            group_dtcs, is_number, mil_text, module_label, pid_name, unit_name)
+from ..report import ReportError, SessionSnapshot, build_report, default_filename, write_pdf
+from ..settings import load_settings, save_settings
 from ..sim import SimulatedCanBus
+from . import dialogs
 from .validation import battery_voltage_warning, live_data_loss_check_due, parse_poll_interval
+from .widgets import CodesView, LiveGraph
 
 log = logging.getLogger("cardiag.gui")
 
-SIM_LABEL = "Simulator (no car needed)"
-AUTO_LABEL = "Auto detect"
 COMMON_PIDS = [0x0C, 0x0D, 0x05, 0x04, 0x11, 0x06, 0x07, 0x08, 0x09, 0x0B,
                0x0F, 0x10, 0x0E, 0x42, 0x5C, 0x2F, 0x46, 0x33]
-KIND_COLORS = {"Stored": "#c62828", "Pending": "#ef6c00", "Permanent": "#6a1b9a"}
+GRAPH_DEFAULTS = [0x0C, 0x05]          # RPM and coolant temperature, when picked
+FONT = ("Segoe UI", 10)
+FONT_BOLD = ("Segoe UI", 10, "bold")
+
+
 class Worker(threading.Thread):
     """Runs jobs one after another, away from the window thread."""
 
@@ -75,11 +91,15 @@ class QueueLogHandler(logging.Handler):
 
 
 class App:
-    def __init__(self, root: tk.Tk):
+    def __init__(self, root: tk.Tk, settings: dict | None = None):
         self.root = root
+        self.settings = settings if settings is not None else load_settings()
+        self.tr = Translator(self.settings.get("language"))
         self.ui_queue: queue.Queue = queue.Queue()
         self.worker = Worker(self.ui_queue)
         self.worker.start()
+
+        # connection / work state
         self.bus = None
         self.obd: ObdClient | None = None
         self.live_stop = threading.Event()
@@ -87,172 +107,358 @@ class App:
         self.clear_pending = False
         self.closing = False
         self.connecting = False
+        self.report_busy = False
         self.close_timeout_id = None
         self.ui_poll_after_id = None
-        self.live_stats: dict[int, list] = {}
         self.devices = []
+        self.device_index = None
+        self.protocol_index = 0
+        self.show_raw_flag = False   # copy of the checkbox that background threads may read
 
-        root.title(f"CarDiag {__version__} - OBD2 diagnostics")
-        root.geometry("1150x720")
-        root.minsize(900, 560)
+        # data read from the car (kept when the language changes)
+        self.info: dict = {}
+        self.iface_label: str | None = None
+        self.iface_is_sim = False
+        self.dtcs: list | None = None
+        self.live_pids: list[int] = []
+        self.live_selection: list[int] | None = None
+        self.live_values: dict[int, object] = {}
+        self.live_time: datetime | None = None
+        self.live_stats: dict[int, list] = {}
+        self.graph_keys: list[int | None] = [None, None]
+        self.log_lines: deque[str] = deque(maxlen=1500)
+        self.status_text = ""
+
+        root.minsize(980, 620)
+        if not root.winfo_viewable():
+            root.geometry("1220x780")
         root.protocol("WM_DELETE_WINDOW", self.on_close)
-
-        self.show_raw = tk.BooleanVar(value=False)
-        self.show_raw_flag = False   # copy of show_raw that background threads may read
-        self.show_raw.trace_add("write", lambda *_: setattr(
-            self, "show_raw_flag", bool(self.show_raw.get())))
-        self.status_var = tk.StringVar(value="Not connected")
-        self.batt_var = tk.StringVar(value="Battery: --")
-
-        self._build_connection_bar()
-        self._build_tabs()
-        ttk.Label(root, textvariable=self.status_var, relief="sunken", anchor="w",
-                  padding=(8, 3)).pack(side="bottom", fill="x")
-
-        handler = QueueLogHandler(self)
-        logging.getLogger("cardiag").addHandler(handler)
-        self.refresh_devices()
-        self._set_connected(False)
+        logging.getLogger("cardiag").addHandler(QueueLogHandler(self))
+        self.devices = list_devices()
+        self._build_ui()
+        self._set_status(self.tr("status.not_connected"))
+        log.info("Python is %d-bit. Found %d J2534 device(s).", PYTHON_BITS, len(self.devices))
+        for d in self.devices:
+            if not d.loadable:
+                log.warning("%s: %s", d.name, d.problem)
         self.ui_poll_after_id = self.root.after(50, self._poll_ui)
 
+    # ================================================================== helpers
+    def T(self, key: str, **kw) -> str:
+        """Translated text, ready for a widget (right-to-left marks in Arabic)."""
+        return self.tr.ui(self.tr(key, **kw))
+
+    def U(self, text, width: int | None = None) -> str:
+        """Any text (e.g. a value or a module name) ready for a widget."""
+        return self.tr.ui(str(text), width)
+
+    @property
+    def rtl(self) -> bool:
+        return self.tr.rtl
+
+    @property
+    def start(self) -> str:
+        return "right" if self.rtl else "left"
+
+    @property
+    def end(self) -> str:
+        return "left" if self.rtl else "right"
+
+    @property
+    def anchor(self) -> str:
+        return "e" if self.rtl else "w"
+
+    def _set_status(self, text: str):
+        self.status_text = text
+        if hasattr(self, "status_var"):
+            self.status_var.set(self.U(text))
+
+    def _make_tree(self, parent, columns, height=None, style=None, selectmode="browse"):
+        """columns: list of (id, heading_key, width, kind, stretch); kind 'text'/'num'.
+        In Arabic the column order is mirrored so the first column is on the right."""
+        ids = [c[0] for c in columns]
+        kw = {"columns": ids, "show": "headings", "selectmode": selectmode}
+        if height:
+            kw["height"] = height
+        if style:
+            kw["style"] = style
+        tree = ttk.Treeview(parent, **kw)
+        for cid, key, width, kind, stretch in columns:
+            if self.rtl:
+                anchor = "e"
+            else:
+                anchor = "e" if kind == "num" else "w"
+            if kind == "center":
+                anchor = "center"
+            tree.heading(cid, text=self.T(key), anchor=anchor)
+            tree.column(cid, width=width, anchor=anchor, stretch=stretch)
+        tree["displaycolumns"] = list(reversed(ids)) if self.rtl else ids
+        return tree
+
+    def _row(self, *values):
+        return [self.U(v) for v in values]
+
     # ================================================================== layout
+    def _build_ui(self):
+        for child in self.root.winfo_children():
+            child.destroy()
+        self.root.title(self.tr("app.title", version=__version__))
+        style = ttk.Style()
+        style.configure("TNotebook", tabposition="ne" if self.rtl else "nw")
+        style.configure("TNotebook.Tab", font=("Segoe UI", 10), padding=(12, 4))
+        style.configure("Treeview", font=FONT, rowheight=24)
+        style.configure("Treeview.Heading", font=FONT_BOLD)
+        style.configure("Live.Treeview", font=("Segoe UI", 11), rowheight=28)
+        style.configure("Accent.TButton", font=FONT_BOLD)
+
+        self.show_raw = tk.BooleanVar(value=self.show_raw_flag)
+        self.show_raw.trace_add("write", lambda *_: setattr(
+            self, "show_raw_flag", bool(self.show_raw.get())))
+        self.status_var = tk.StringVar(value=self.U(self.status_text))
+        self.batt_var = tk.StringVar()
+
+        self._build_connection_bar()
+        ttk.Label(self.root, textvariable=self.status_var, relief="sunken", anchor=self.anchor,
+                  padding=(8, 3), font=FONT).pack(side="bottom", fill="x")
+        self._build_tabs()
+        self._restore_state()
+
     def _build_connection_bar(self):
         bar = ttk.Frame(self.root, padding=(8, 8, 8, 4))
         bar.pack(side="top", fill="x")
-        ttk.Label(bar, text="Interface:").pack(side="left")
-        self.dev_combo = ttk.Combobox(bar, state="readonly", width=48)
-        self.dev_combo.pack(side="left", padx=(4, 2))
-        ttk.Button(bar, text="Refresh", command=self.refresh_devices, width=8).pack(side="left")
-        ttk.Label(bar, text="Protocol:").pack(side="left", padx=(14, 0))
-        self.proto_combo = ttk.Combobox(bar, state="readonly", width=24,
-                                        values=[AUTO_LABEL] + [p.label for p in PROTOCOLS])
-        self.proto_combo.current(0)
-        self.proto_combo.pack(side="left", padx=4)
-        self.connect_btn = ttk.Button(bar, text="Connect", command=self.toggle_connect, width=12)
-        self.connect_btn.pack(side="left", padx=8)
-        ttk.Label(bar, textvariable=self.batt_var, font=("Segoe UI", 10, "bold")).pack(side="right")
+        s, e = self.start, self.end
+
+        # end side first, so it keeps its room when the window is narrow:
+        # language, report, battery
+        langs = list(LANGUAGES)
+        self.lang_combo = ttk.Combobox(bar, state="readonly", width=9, font=FONT,
+                                       values=[LANGUAGES[k] for k in langs])
+        self.lang_combo.current(langs.index(self.tr.lang))
+        self.lang_combo.bind("<<ComboboxSelected>>", lambda ev: self.change_language(
+            langs[self.lang_combo.current()]))
+        self.lang_combo.pack(side=e)
+        ttk.Label(bar, text=self.T("lang.label"), font=FONT).pack(side=e, padx=4)
+        self.report_btn = ttk.Button(bar, text=self.T("bar.save_report"), command=self.save_report)
+        self.report_btn.pack(side=e, padx=10)
+        ttk.Label(bar, textvariable=self.batt_var, font=FONT_BOLD).pack(side=e, padx=6)
+
+        ttk.Label(bar, text=self.T("bar.interface"), font=FONT).pack(side=s)
+        self.dev_combo = ttk.Combobox(bar, state="readonly", width=30, font=FONT,
+                                      justify="right" if self.rtl else "left")
+        self.dev_combo.pack(side=s, padx=(4, 2))
+        self.dev_combo.bind("<<ComboboxSelected>>",
+                            lambda ev: setattr(self, "device_index", self.dev_combo.current()))
+        self.refresh_btn = ttk.Button(bar, text=self.T("bar.refresh"), command=self.refresh_devices)
+        self.refresh_btn.pack(side=s, padx=2)
+        ttk.Label(bar, text=self.T("bar.protocol"), font=FONT).pack(side=s, padx=(12, 0) if not self.rtl else (0, 12))
+        self.proto_combo = ttk.Combobox(bar, state="readonly", width=22, font=FONT,
+                                        values=[self.T("device.auto")] + [p.label for p in PROTOCOLS])
+        self.proto_combo.current(self.protocol_index)
+        self.proto_combo.bind("<<ComboboxSelected>>",
+                              lambda ev: setattr(self, "protocol_index", self.proto_combo.current()))
+        self.proto_combo.pack(side=s, padx=4)
+        self.connect_btn = ttk.Button(bar, text=self.T("bar.connect"), command=self.toggle_connect,
+                                      style="Accent.TButton", width=14)
+        self.connect_btn.pack(side=s, padx=8)
+        self._fill_device_combo()
 
     def _build_tabs(self):
         nb = ttk.Notebook(self.root)
         nb.pack(fill="both", expand=True, padx=8, pady=4)
         self.nb = nb
-        self._build_vehicle_tab(nb)
-        self._build_codes_tab(nb)
-        self._build_live_tab(nb)
-        self._build_log_tab(nb)
+        self.vehicle_tab = self._build_vehicle_tab(nb)
+        self.codes_tab = self._build_codes_tab(nb)
+        self.live_tab = self._build_live_tab(nb)
+        self.log_tab = self._build_log_tab(nb)
+        tabs = [(self.vehicle_tab, "tab.vehicle"), (self.codes_tab, "tab.codes"),
+                (self.live_tab, "tab.live"), (self.log_tab, "tab.log")]
+        # In Arabic the tabs sit on the right, first tab right-most
+        for frame, key in (reversed(tabs) if self.rtl else tabs):
+            nb.add(frame, text=f"  {self.T(key)}  ")
+        nb.select(self.vehicle_tab)
 
     def _build_vehicle_tab(self, nb):
-        f = ttk.Frame(nb, padding=12)
-        nb.add(f, text="  Vehicle  ")
-        self.info_vars = {k: tk.StringVar(value="-") for k in
-                          ("VIN", "Protocol", "Battery", "MIL / codes", "Interface")}
+        f = ttk.Frame(nb, padding=14)
+        self.info_vars = {}
         grid = ttk.Frame(f)
-        grid.pack(anchor="w")
-        for i, (k, v) in enumerate(self.info_vars.items()):
-            ttk.Label(grid, text=k + ":", font=("Segoe UI", 10, "bold")).grid(
-                row=i, column=0, sticky="w", pady=3, padx=(0, 12))
-            font = ("Consolas", 13, "bold") if k == "VIN" else ("Segoe UI", 10)
-            ttk.Label(grid, textvariable=v, font=font).grid(row=i, column=1, sticky="w")
-        ttk.Label(f, text="Modules that answered (OBD2):",
-                  font=("Segoe UI", 10, "bold")).pack(anchor="w", pady=(16, 4))
-        self.ecu_tree = ttk.Treeview(f, columns=("id", "name", "pids"), show="headings", height=6)
-        for c, t, w in (("id", "CAN ID", 110), ("name", "Name", 320), ("pids", "Live PIDs", 100)):
-            self.ecu_tree.heading(c, text=t)
-            self.ecu_tree.column(c, width=w, anchor="w")
-        self.ecu_tree.pack(anchor="w", fill="x")
-        self.refresh_info_btn = ttk.Button(f, text="Read vehicle info again",
+        grid.pack(anchor=self.anchor)
+        key_col, val_col = (1, 0) if self.rtl else (0, 1)
+        for row, key in enumerate(("vin", "protocol", "battery", "mil", "interface")):
+            ttk.Label(grid, text=self.T(f"vehicle.{key}"), font=FONT_BOLD).grid(
+                row=row, column=key_col, sticky=self.anchor, pady=3, padx=12)
+            var = tk.StringVar(value="-")
+            font = ("Consolas", 14, "bold") if key == "vin" else FONT
+            ttk.Label(grid, textvariable=var, font=font).grid(row=row, column=val_col,
+                                                              sticky=self.anchor, padx=12)
+            self.info_vars[key] = var
+        ttk.Label(f, text=self.T("vehicle.modules"), font=FONT_BOLD).pack(anchor=self.anchor, pady=(18, 4))
+        self.ecu_tree = self._make_tree(f, [
+            ("id", "vehicle.col_id", 110, "text", False),
+            ("name", "vehicle.col_name", 360, "text", True),
+            ("pids", "vehicle.col_pids", 110, "num", False)], height=6)
+        self.ecu_tree.pack(anchor=self.anchor, fill="x")
+        self.refresh_info_btn = ttk.Button(f, text=self.T("vehicle.refresh"),
                                            command=self.read_vehicle_info)
-        self.refresh_info_btn.pack(anchor="w", pady=10)
+        self.refresh_info_btn.pack(anchor=self.anchor, pady=10)
+        return f
 
     def _build_codes_tab(self, nb):
         f = ttk.Frame(nb, padding=8)
-        nb.add(f, text="  Fault codes  ")
         top = ttk.Frame(f)
         top.pack(fill="x")
-        self.read_codes_btn = ttk.Button(top, text="Read codes", command=self.read_codes, width=14)
-        self.read_codes_btn.pack(side="left")
-        self.clear_codes_btn = ttk.Button(top, text="Clear codes...", command=self.clear_codes, width=14)
-        self.clear_codes_btn.pack(side="left", padx=6)
+        self.read_codes_btn = ttk.Button(top, text=self.T("codes.read"), command=self.read_codes,
+                                         style="Accent.TButton", width=16)
+        self.read_codes_btn.pack(side=self.start)
+        self.clear_codes_btn = ttk.Button(top, text=self.T("codes.clear"), command=self.clear_codes,
+                                          width=16)
+        self.clear_codes_btn.pack(side=self.start, padx=6)
         self.codes_summary = tk.StringVar(value="")
-        ttk.Label(top, textvariable=self.codes_summary).pack(side="left", padx=12)
-
-        cols = ("code", "kind", "module", "desc")
-        self.codes_tree = ttk.Treeview(f, columns=cols, show="headings")
-        for c, t, w in (("code", "Code", 80), ("kind", "Type", 90),
-                        ("module", "Module", 220), ("desc", "Description", 600)):
-            self.codes_tree.heading(c, text=t)
-            self.codes_tree.column(c, width=w, anchor="w", stretch=(c == "desc"))
-        for kind, color in KIND_COLORS.items():
-            self.codes_tree.tag_configure(kind, foreground=color)
-        sb = ttk.Scrollbar(f, orient="vertical", command=self.codes_tree.yview)
-        self.codes_tree.configure(yscrollcommand=sb.set)
-        self.codes_tree.pack(side="left", fill="both", expand=True, pady=(8, 0))
-        sb.pack(side="right", fill="y", pady=(8, 0))
+        ttk.Label(top, textvariable=self.codes_summary, font=FONT_BOLD).pack(side=self.start, padx=12)
+        self.codes_view = CodesView(f, self.tr)
+        self.codes_view.pack(fill="both", expand=True, pady=(8, 0))
+        return f
 
     def _build_live_tab(self, nb):
         f = ttk.Frame(nb, padding=8)
-        nb.add(f, text="  Live data  ")
         pw = ttk.Panedwindow(f, orient="horizontal")
         pw.pack(fill="both", expand=True)
 
-        left = ttk.Frame(pw)
-        pw.add(left, weight=1)
-        ttk.Label(left, text="Supported parameters (Ctrl/Shift-click to pick):").pack(anchor="w")
-        self.pid_tree = ttk.Treeview(left, columns=("name",), show="headings", selectmode="extended")
-        self.pid_tree.heading("name", text="Parameter")
+        side = ttk.Frame(pw)
+        ttk.Label(side, text=self.U(self.tr("live.params_title"), 46), font=FONT,
+                  justify="right" if self.rtl else "left").pack(anchor=self.anchor)
+        self.pid_tree = self._make_tree(side, [("name", "live.col_param", 260, "text", True)],
+                                        selectmode="extended")
         self.pid_tree.pack(fill="both", expand=True, pady=4)
-        btns = ttk.Frame(left)
+        btns = ttk.Frame(side)
         btns.pack(fill="x")
-        ttk.Button(btns, text="Pick common", command=self.pick_common_pids).pack(side="left")
-        self.live_start_btn = ttk.Button(btns, text="Start", command=self.start_live, width=10)
-        self.live_start_btn.pack(side="left", padx=6)
-        self.live_stop_btn = ttk.Button(btns, text="Stop", command=self.stop_live, width=10)
-        self.live_stop_btn.pack(side="left")
+        ttk.Button(btns, text=self.T("live.pick_common"), command=self.pick_common_pids).pack(side=self.start)
+        self.live_start_btn = ttk.Button(btns, text=self.T("live.start"), command=self.start_live,
+                                         style="Accent.TButton", width=9)
+        self.live_start_btn.pack(side=self.start, padx=6)
+        self.live_stop_btn = ttk.Button(btns, text=self.T("live.stop"), command=self.stop_live, width=9)
+        self.live_stop_btn.pack(side=self.start)
 
-        right = ttk.Frame(pw)
-        pw.add(right, weight=2)
-        controls = ttk.Frame(right)
+        main = ttk.Frame(pw)
+        controls = ttk.Frame(main)
         controls.pack(fill="x")
-        self.live_rate = tk.StringVar(value="Refresh rate: -- Hz")
-        ttk.Label(controls, textvariable=self.live_rate).pack(side="left")
-        ttk.Label(controls, text="Cycle interval (s):").pack(side="right", padx=(8, 3))
-        self.live_interval_var = tk.StringVar(value="0.2")
-        ttk.Spinbox(controls, from_=0.2, to=5.0, increment=0.1, width=6,
-                    textvariable=self.live_interval_var).pack(side="right")
-        cols = ("name", "value", "unit", "min", "max")
-        self.live_tree = ttk.Treeview(right, columns=cols, show="headings")
-        for c, t, w, a in (("name", "Parameter", 260, "w"), ("value", "Value", 110, "e"),
-                           ("unit", "Unit", 60, "w"), ("min", "Min", 90, "e"), ("max", "Max", 90, "e")):
-            self.live_tree.heading(c, text=t)
-            self.live_tree.column(c, width=w, anchor=a)
-        style = ttk.Style()
-        style.configure("Live.Treeview", font=("Segoe UI", 11), rowheight=26)
-        self.live_tree.configure(style="Live.Treeview")
-        self.live_tree.pack(fill="both", expand=True, pady=4)
+        self.live_rate = tk.StringVar(value=self.T("live.rate_idle"))
+        ttk.Label(controls, textvariable=self.live_rate, font=FONT).pack(side=self.start)
+        self.live_interval_var = tk.StringVar(value=self.settings.get("live_interval", "0.2"))
+        ttk.Spinbox(controls, from_=0.2, to=5.0, increment=0.1, width=6, font=FONT,
+                    textvariable=self.live_interval_var).pack(side=self.end)
+        ttk.Label(controls, text=self.T("live.interval"), font=FONT).pack(side=self.end, padx=4)
+
+        vp = ttk.Panedwindow(main, orient="vertical")
+        vp.pack(fill="both", expand=True, pady=(4, 0))
+        table_frame = ttk.Frame(vp)
+        self.live_tree = self._make_tree(table_frame, [
+            ("name", "live.col_param", 300, "text", True),
+            ("value", "live.col_value", 110, "num", False),
+            ("unit", "live.col_unit", 110, "text", False),
+            ("min", "live.col_min", 90, "num", False),
+            ("max", "live.col_max", 90, "num", False)], style="Live.Treeview")
+        self.live_tree.tag_configure("odd", background="#f5f7fa")
+        self.live_tree.pack(fill="both", expand=True)
+        vp.add(table_frame, weight=3)
+
+        graph_frame = ttk.Frame(vp)
+        sel = ttk.Frame(graph_frame)
+        sel.pack(fill="x", pady=(6, 2))
+        self.graph_combos = []
+        for i, key in enumerate(("live.graph_line1", "live.graph_line2")):
+            ttk.Label(sel, text=self.T(key), font=FONT, foreground=LiveGraph.COLORS[i]).pack(
+                side=self.start, padx=(0, 4) if not self.rtl else (4, 0))
+            cb = ttk.Combobox(sel, state="readonly", width=30, font=FONT,
+                              justify="right" if self.rtl else "left")
+            cb.pack(side=self.start, padx=(0, 16) if not self.rtl else (16, 0))
+            cb.bind("<<ComboboxSelected>>", lambda ev, idx=i: self._graph_choice(idx))
+            self.graph_combos.append(cb)
+        self.graph = LiveGraph(graph_frame, self.tr, height=220)
+        self.graph.pack(fill="both", expand=True)
+        vp.add(graph_frame, weight=2)
+
+        if self.rtl:
+            pw.add(main, weight=3)
+            pw.add(side, weight=1)
+        else:
+            pw.add(side, weight=1)
+            pw.add(main, weight=3)
+        return f
 
     def _build_log_tab(self, nb):
         f = ttk.Frame(nb, padding=8)
-        nb.add(f, text="  Log  ")
         top = ttk.Frame(f)
         top.pack(fill="x")
-        ttk.Checkbutton(top, text="Show raw traffic (requests, replies, CAN frames)", variable=self.show_raw).pack(side="left")
-        ttk.Button(top, text="Open log folder", command=self.open_log_folder).pack(side="right")
+        ttk.Checkbutton(top, text=self.T("log.show_raw"), variable=self.show_raw).pack(side=self.start)
+        ttk.Button(top, text=self.T("log.open_folder"), command=self.open_log_folder).pack(side=self.end)
+        # The log itself stays in English: it is technical and meant for debugging.
         self.log_text = ScrolledText(f, height=10, font=("Consolas", 9), state="disabled")
         self.log_text.pack(fill="both", expand=True, pady=(6, 0))
+        return f
+
+    # ================================================================== state <-> widgets
+    def _restore_state(self):
+        """Fill freshly built widgets from the data already read."""
+        connected = self.obd is not None
+        self._set_connected(connected)
+        if self.info:
+            self._show_info(self.info)
+        else:
+            self.batt_var.set(self.T("bar.battery", value="--"))
+        if self.iface_label:
+            self.info_vars["interface"].set(self._iface_text())
+        self._show_codes_view()
+        self._fill_pid_list()
+        if self.live_pids:
+            self._prepare_live_table(self.live_pids)
+            self._update_live_table(self.live_values)
+        self._refresh_graph_choices()
+        if self.log_lines:
+            self.log_text.configure(state="normal")
+            self.log_text.insert("end", "\n".join(self.log_lines) + "\n")
+            self.log_text.see("end")
+            self.log_text.configure(state="disabled")
+
+    def _iface_text(self) -> str:
+        return self.T("device.simulator") if self.iface_is_sim else self.U(self.iface_label or "-")
+
+    def change_language(self, lang: str):
+        if lang == self.tr.lang or lang not in LANGUAGES:
+            return
+        if self.clear_pending or self.report_busy:
+            self.lang_combo.current(list(LANGUAGES).index(self.tr.lang))
+            return
+        was_live = self.live_running
+        self.stop_live()
+        self.settings["language"] = lang
+        self.settings["live_interval"] = self.live_interval_var.get()
+        save_settings(self.settings)
+        self.tr = Translator(lang)
+        self._build_ui()
+        self._set_status(self.tr("status.language_changed"))
+        if was_live:
+            self.live_rate.set(self.T("live.rate_stopped"))
 
     # ================================================================== plumbing
     def _poll_ui(self):
         self.ui_poll_after_id = None
         try:
             for _ in range(200):
+                if self.closing and not self.root.winfo_exists():
+                    return
                 fn, arg = self.ui_queue.get_nowait()
                 fn(arg)
         except queue.Empty:
             pass
+        except tk.TclError:
+            if self.closing:
+                return
+            raise
         if not self.closing:
             self.ui_poll_after_id = self.root.after(50, self._poll_ui)
 
     def _append_log(self, line: str):
+        self.log_lines.append(line)
         t = self.log_text
         t.configure(state="normal")
         t.insert("end", line + "\n")
@@ -261,51 +467,69 @@ class App:
         t.see("end")
         t.configure(state="disabled")
 
+    def _error_text(self, e: Exception) -> str:
+        key = getattr(e, "key", None)
+        if key and self.tr.has(f"errors.{key}"):
+            return self.tr(f"errors.{key}")
+        return str(e)
+
     def _error(self, e: Exception):
         if self.closing:
             return
         lost_codes = (J2534.ERR_DEVICE_NOT_CONNECTED, J2534.ERR_INVALID_DEVICE_ID,
                       J2534.ERR_INVALID_CHANNEL_ID)
+        message = self._error_text(e)
         if isinstance(e, ObdCommunicationError) or (
                 isinstance(e, J2534Error) and e.code in lost_codes):
-            message = str(e)
-            self.status_var.set("Connection lost; closing the diagnostic channel...")
-            messagebox.showwarning("Connection lost", message)
-            self.disconnect(then=lambda _: self.status_var.set(f"Connection lost: {message}"))
+            self._set_status(self.tr("status.connection_lost_closing"))
+            dialogs.message(self.root, self.tr, self.tr("dialog.connection_lost_title"), message,
+                            icon="warning")
+            self.disconnect(then=lambda _: self._set_status(
+                self.tr("status.connection_lost", detail=message)))
             return
-        self.status_var.set(f"Error: {e}")
-        messagebox.showerror("CarDiag", str(e))
+        self._set_status(self.tr("status.error", detail=message))
+        dialogs.message(self.root, self.tr, self.tr("dialog.error_title"), message, icon="error")
 
     def _set_connected(self, connected: bool):
         state = "normal" if connected else "disabled"
-        for b in (self.read_codes_btn, self.clear_codes_btn, self.live_start_btn,
-                  self.live_stop_btn, self.refresh_info_btn):
+        for b in (self.read_codes_btn, self.live_start_btn, self.live_stop_btn,
+                  self.refresh_info_btn):
             b.configure(state=state)
         self.clear_codes_btn.configure(state=("disabled" if not connected or self.clear_pending
                                               else "normal"))
-        self.connect_btn.configure(text="Disconnect" if connected else "Connect")
-        combo_state = "disabled" if connected else "readonly"
+        self.connect_btn.configure(text=self.T("bar.disconnect") if connected else self.T("bar.connect"),
+                                   state="disabled" if self.connecting or self.closing else "normal")
+        combo_state = "disabled" if connected or self.connecting else "readonly"
         self.dev_combo.configure(state=combo_state)
         self.proto_combo.configure(state=combo_state)
+        self.refresh_btn.configure(state="disabled" if connected or self.connecting else "normal")
 
     def open_log_folder(self):
         os.makedirs(LOG_DIR, exist_ok=True)
         os.startfile(LOG_DIR)
 
     # ================================================================== connection
-    def refresh_devices(self):
-        self.devices = list_devices()
+    def _fill_device_combo(self):
         labels = []
         for d in self.devices:
             lab = d.label()
             if not d.loadable:
-                lab += "  [cannot use: see log]"
-                log.warning("%s: %s", d.name, d.problem)
-            labels.append(lab)
-        labels.append(SIM_LABEL)
+                lab += "  " + self.tr("device.cannot_use")
+            labels.append(self.U(lab))
+        labels.append(self.T("device.simulator"))
         self.dev_combo.configure(values=labels)
-        first_ok = next((i for i, d in enumerate(self.devices) if d.loadable), len(self.devices))
-        self.dev_combo.current(first_ok)
+        if self.device_index is None or self.device_index >= len(labels):
+            self.device_index = next((i for i, d in enumerate(self.devices) if d.loadable),
+                                     len(self.devices))
+        self.dev_combo.current(self.device_index)
+
+    def refresh_devices(self):
+        self.devices = list_devices()
+        self.device_index = None
+        self._fill_device_combo()
+        for d in self.devices:
+            if not d.loadable:
+                log.warning("%s: %s", d.name, d.problem)
         log.info("Python is %d-bit. Found %d J2534 device(s).", PYTHON_BITS, len(self.devices))
 
     def toggle_connect(self):
@@ -318,25 +542,27 @@ class App:
         if self.closing or self.connecting:
             return
         idx = self.dev_combo.current()
+        self.device_index = idx
         proto_idx = self.proto_combo.current()
         option = None if proto_idx <= 0 else PROTOCOLS[proto_idx - 1]
         if idx < len(self.devices):
             dev = self.devices[idx]
             if not dev.loadable:
-                messagebox.showerror("CarDiag", dev.problem)
+                dialogs.message(self.root, self.tr, self.tr("dialog.error_title"), dev.problem,
+                                icon="error")
                 return
             from ..transport.j2534_bus import J2534CanBus
 
             def make_bus():
                 return J2534CanBus(dev.dll_path, dev.name)
-            iface = dev.label()
+            iface, is_sim = dev.label(), False
         else:
             make_bus = SimulatedCanBus
-            iface = SIM_LABEL
+            iface, is_sim = None, True
 
-        self.connect_btn.configure(state="disabled")
-        self.status_var.set("Connecting... (trying CAN speeds)")
         self.connecting = True
+        self._set_connected(False)
+        self._set_status(self.tr("status.connecting"))
 
         def job():
             bus = make_bus()
@@ -357,11 +583,13 @@ class App:
                                    lambda _: self._finish_close())
                 return
             self.bus, self.obd, opt, info = res
-            self.connect_btn.configure(state="normal")
+            self.iface_label, self.iface_is_sim = iface, is_sim
+            self.dtcs = None
+            self.live_values, self.live_pids, self.live_selection = {}, [], None
             self._set_connected(True)
-            self.info_vars["Interface"].set(iface)
             self._show_info(info)
-            self.status_var.set(f"Connected: {opt.label}")
+            self.info_vars["interface"].set(self._iface_text())
+            self._set_status(self.tr("status.connected", protocol=opt.label))
             self.read_codes()
 
         def err(e):
@@ -369,7 +597,7 @@ class App:
             if self.closing:
                 self._finish_close()
                 return
-            self.connect_btn.configure(state="normal")
+            self._set_connected(False)
             self._error(e)
 
         self.worker.submit(job, ok, err)
@@ -389,28 +617,37 @@ class App:
             info["mil"] = obd.read_pids([0x01]).get(0x01)
         except Exception:
             info["mil"] = None
-        info["ecus"] = [(e, obd.ecu_label(e), len(obd.supported.get(e, ()))) for e in obd.ecus]
+        info["ecus"] = [(e, obd.ecu_names.get(e), obd.ecu_role(e), len(obd.supported.get(e, ())))
+                        for e in obd.ecus]
         return info
 
+    def module_label(self, ecu_id: int) -> str:
+        for e, name, role, _ in self.info.get("ecus", []):
+            if e == ecu_id:
+                return module_label(e, name, role, self.tr)
+        return module_label(ecu_id, None, None, self.tr)
+
     def _show_info(self, info: dict):
-        self.info_vars["VIN"].set(info.get("vin") or "(not reported)")
-        self.info_vars["Protocol"].set(info.get("protocol", "-"))
-        batt = info.get("battery")
-        txt = f"{batt:.2f} V" if batt else "--"
-        self.info_vars["Battery"].set(txt)
-        self.batt_var.set(f"Battery: {txt}")
-        self.info_vars["MIL / codes"].set(info.get("mil") or "-")
+        self.info = info
+        self.info_vars["vin"].set(info.get("vin") or self.T("vehicle.not_reported"))
+        self.info_vars["protocol"].set(info.get("protocol", "-"))
+        batt = battery_text(info.get("battery"), self.tr)
+        self.info_vars["battery"].set(self.U(batt))
+        self.batt_var.set(self.T("bar.battery", value=batt))
+        self.info_vars["mil"].set(self.U(mil_text(info.get("mil"), self.tr)))
         self.ecu_tree.delete(*self.ecu_tree.get_children())
-        for ecu_id, label, npids in info.get("ecus", []):
-            self.ecu_tree.insert("", "end", values=(f"{ecu_id:X}", label, npids))
+        for ecu_id, name, role, npids in info.get("ecus", []):
+            self.ecu_tree.insert("", "end", values=self._row(
+                f"{ecu_id:X}", module_label(ecu_id, name, role, self.tr), npids))
         self._fill_pid_list()
 
     def read_vehicle_info(self):
         self.stop_live()
-        self.status_var.set("Reading vehicle info...")
+        self._set_status(self.tr("status.reading_info"))
         obd = self.obd
         self.worker.submit(lambda: self._collect_info(obd),
-                           lambda info: (self._show_info(info), self.status_var.set("Vehicle info updated")),
+                           lambda info: (self._show_info(info),
+                                         self._set_status(self.tr("status.info_updated"))),
                            self._error)
 
     def disconnect(self, then=None):
@@ -418,8 +655,8 @@ class App:
         self.clear_pending = False
         bus, self.bus, self.obd = self.bus, None, None
         self._set_connected(False)
-        self.status_var.set("Disconnected")
-        self.batt_var.set("Battery: --")
+        self._set_status(self.tr("status.disconnected"))
+        self.batt_var.set(self.T("bar.battery", value="--"))
 
         def job():
             if bus:
@@ -437,7 +674,7 @@ class App:
             self.disconnect(then=lambda _: self._finish_close())
         elif self.connecting:
             self.close_timeout_id = self.root.after(5000, self._force_close)
-            self.status_var.set("Closing after the connection attempt finishes...")
+            self._set_status(self.tr("status.closing_after_connect"))
         else:
             self._finish_close()
 
@@ -465,21 +702,29 @@ class App:
 
     # ================================================================== codes
     def read_codes(self):
+        if not self.obd:
+            return
         self.stop_live()
-        self.status_var.set("Reading fault codes...")
+        self._set_status(self.tr("status.reading_codes"))
         obd = self.obd
-        self.worker.submit(lambda: obd.read_dtcs(), self._show_codes, self._error)
+        self.worker.submit(lambda: obd.read_dtcs(), self._codes_read, self._error)
 
-    def _show_codes(self, dtcs):
-        self.codes_tree.delete(*self.codes_tree.get_children())
-        for d in dtcs:
-            self.codes_tree.insert("", "end", values=(d.code, d.kind, d.ecu_name, d.description),
-                                   tags=(d.kind,))
-        counts = {k: sum(1 for d in dtcs if d.kind == k) for k in KIND_COLORS}
-        summary = ", ".join(f"{v} {k.lower()}" for k, v in counts.items())
-        self.codes_summary.set(summary if dtcs else "No fault codes found")
-        self.status_var.set(f"Fault codes read: {len(dtcs)}")
-        self.nb.select(1)
+    def _codes_read(self, dtcs):
+        self.dtcs = dtcs
+        self._show_codes_view()
+        self._set_status(self.tr("status.codes_read", count=len(dtcs)))
+        self.nb.select(self.codes_tab)
+
+    def _show_codes_view(self):
+        if self.dtcs is None:
+            self.codes_summary.set("")
+            self.codes_view.show_message(self.tr("codes.not_read"))
+            return
+        self.codes_summary.set(self.U(codes_summary(self.dtcs, self.tr)))
+        if not self.dtcs:
+            self.codes_view.show_message(self.tr("codes.none_found"))
+            return
+        self.codes_view.show_groups(group_dtcs(self.dtcs, self.tr, self.module_label))
 
     def clear_codes(self):
         if not self.obd or self.clear_pending:
@@ -487,39 +732,42 @@ class App:
         self.stop_live()
         self.clear_pending = True
         self._set_connected(True)
-        self.status_var.set("Checking battery voltage before clearing codes...")
+        self._set_status(self.tr("status.checking_battery"))
         obd = self.obd
 
         def voltage_read(value):
             if self.closing or self.obd is not obd:
+                self.clear_pending = False
                 return
-            warning = battery_voltage_warning(value)
-            if warning and not messagebox.askyesno("Battery voltage warning", warning, icon="warning"):
-                self._finish_clear("Clear cancelled; battery voltage needs attention.")
+            warning = battery_voltage_warning(value, self.tr)
+            if warning and not dialogs.ask_yes_no(self.root, self.tr, self.tr("battery.warn_title"),
+                                                  warning, icon="warning", default=False):
+                self._finish_clear(self.tr("status.clear_cancelled_battery"))
                 return
             self._confirm_clear_codes(obd)
 
         self.worker.submit(obd.battery_voltage, voltage_read, self._clear_failed)
 
     def _confirm_clear_codes(self, obd: ObdClient):
-        if not messagebox.askyesno(
-                "Clear fault codes",
-                "Ignition must be ON and the engine OFF.\n\n"
-                "This erases stored and pending codes, freeze-frame data and the "
-                "readiness monitors in every emissions module.\n"
-                "Permanent codes stay until the car proves the fault is fixed.\n\n"
-                "Continue?", icon="warning"):
-            self._finish_clear("Clear cancelled.")
+        choice = dialogs.ask(self.root, self.tr, self.tr("clear.title"), clear_explanation(self.tr),
+                             [("clear", self.tr("clear.confirm")), ("cancel", self.tr("dialog.cancel"))],
+                             icon="warning", default="cancel", cancel="cancel", width=78)
+        if choice != "clear" or self.obd is not obd:
+            self._finish_clear(self.tr("status.clear_cancelled"))
             return
-        self.status_var.set("Clearing codes...")
+        self._set_status(self.tr("status.clearing"))
 
         def ok(result):
             self._finish_clear()
             if not result:
-                messagebox.showwarning("Clear codes", "No module confirmed the clear.")
+                dialogs.message(self.root, self.tr, self.tr("clear.result_title"),
+                                self.tr("clear.none_confirmed"), icon="warning")
             else:
-                lines = [f"{obd.ecu_label(e)}: {r}" for e, r in result.items()]
-                messagebox.showinfo("Clear codes", "\n".join(lines))
+                lines = [self.tr("clear.result_line", module=self.module_label(e),
+                                 result=self.tr("clear.result_ok") if r == "OK" else r)
+                         for e, r in result.items()]
+                dialogs.message(self.root, self.tr, self.tr("clear.result_title"),
+                                [("normal", ln) for ln in lines])
             self.read_codes()
         self.worker.submit(obd.clear_dtcs, ok, self._clear_failed)
 
@@ -532,46 +780,91 @@ class App:
         if self.obd is not None:
             self._set_connected(True)
         if status:
-            self.status_var.set(status)
+            self._set_status(status)
 
     # ================================================================== live data
+    def _supported_live_pids(self) -> list[int]:
+        if not self.obd or self.obd.engine_ecu is None:
+            return []
+        sup = self.obd.supported.get(self.obd.engine_ecu, set())
+        return [pid for pid in sorted(sup) if pid in PIDS and PIDS[pid].live]
+
     def _fill_pid_list(self):
         self.pid_tree.delete(*self.pid_tree.get_children())
-        if not self.obd or self.obd.engine_ecu is None:
-            return
-        sup = self.obd.supported.get(self.obd.engine_ecu, set())
-        for pid in sorted(sup):
-            p = PIDS.get(pid)
-            if p and p.live:
-                self.pid_tree.insert("", "end", iid=str(pid), values=(f"{p.name}  ({pid:02X})",))
-        self.pick_common_pids()
+        for pid in self._supported_live_pids():
+            self.pid_tree.insert("", "end", iid=str(pid), values=self._row(pid_name(pid, self.tr)))
+        if self.live_selection is not None:
+            items = [str(p) for p in self.live_selection if self.pid_tree.exists(str(p))]
+            self.pid_tree.selection_set(items)
+        else:
+            self.pick_common_pids()
 
     def pick_common_pids(self):
         items = [str(p) for p in COMMON_PIDS if self.pid_tree.exists(str(p))]
         self.pid_tree.selection_set(items)
+
+    def _prepare_live_table(self, pids):
+        self.live_tree.delete(*self.live_tree.get_children())
+        for i, pid in enumerate(pids):
+            self.live_tree.insert("", "end", iid=str(pid), tags=("odd",) if i % 2 else (),
+                                  values=self._row(pid_name(pid, self.tr), "...",
+                                                   unit_name(PIDS[pid].unit, self.tr), "", ""))
+
+    def _refresh_graph_choices(self):
+        numeric = [p for p in self.live_pids if p in PIDS]
+        names = [self.tr("live.graph_none")] + [pid_name(p, self.tr) for p in numeric]
+        for idx, cb in enumerate(self.graph_combos):
+            cb.configure(values=[self.U(n) for n in names])
+            key = self.graph_keys[idx]
+            cb.current(numeric.index(key) + 1 if key in numeric else 0)
+            self._apply_graph_series(idx, key if key in numeric else None, reset=False)
+        self._graph_pid_order = numeric
+
+    def _graph_choice(self, idx: int):
+        pos = self.graph_combos[idx].current()
+        key = self._graph_pid_order[pos - 1] if pos > 0 else None
+        self.graph_keys[idx] = key
+        self._apply_graph_series(idx, key)
+
+    def _apply_graph_series(self, idx: int, key, reset: bool = True):
+        if key is None:
+            self.graph.set_series(idx, None)
+            return
+        self.graph.set_series(idx, key, pid_name(key, self.tr), unit_name(PIDS[key].unit, self.tr))
 
     def start_live(self):
         if self.live_running or not self.obd:
             return
         pids = [int(i) for i in self.pid_tree.selection()]
         if not pids:
-            messagebox.showinfo("Live data", "Pick at least one parameter on the left.")
+            dialogs.message(self.root, self.tr, self.tr("dialog.live_title"),
+                            self.tr("live.pick_one"))
             return
         try:
-            interval = parse_poll_interval(self.live_interval_var.get())
+            interval = parse_poll_interval(self.live_interval_var.get(), self.tr)
         except ValueError as e:
-            messagebox.showerror("Live data", str(e))
+            dialogs.message(self.root, self.tr, self.tr("dialog.live_title"), str(e), icon="error")
             return
+        self.settings["live_interval"] = self.live_interval_var.get()
+        save_settings(self.settings)
         pids.sort(key=lambda p: COMMON_PIDS.index(p) if p in COMMON_PIDS else 100 + p)
-        self.live_tree.delete(*self.live_tree.get_children())
+        self.live_selection = list(pids)
+        self.live_pids = pids
+        self.live_values = {}
         self.live_stats = {}
-        for pid in pids:
-            p = PIDS[pid]
-            self.live_tree.insert("", "end", iid=str(pid), values=(p.name, "...", p.unit, "", ""))
+        self._prepare_live_table(pids)
+        # default graph lines: RPM and coolant temperature if picked
+        defaults = [p for p in GRAPH_DEFAULTS if p in pids] or pids[:1]
+        for idx in range(2):
+            if self.graph_keys[idx] not in pids:
+                self.graph_keys[idx] = defaults[idx] if idx < len(defaults) else None
+        self._refresh_graph_choices()
+        self.graph.clear_data()
+
         self.live_stop.clear()
         self.live_running = True
         obd, stop, ui = self.obd, self.live_stop, self.ui_queue
-        self.status_var.set("Live data running")
+        self._set_status(self.tr("status.live_running"))
 
         def loop():
             starts = []
@@ -593,7 +886,7 @@ class App:
                 starts = [stamp for stamp in starts if cycle_start - stamp <= 5.0]
                 elapsed = starts[-1] - starts[0] if len(starts) > 1 else 0.0
                 rate = (len(starts) - 1) / elapsed if elapsed > 0 else 0.0
-                ui.put((self._update_live, (vals, rate)))
+                ui.put((self._update_live, (vals, rate, time.monotonic())))
                 empty_seconds = time.monotonic() - empty_since if empty_since is not None else 0.0
                 if live_data_loss_check_due(missed_cycles, empty_seconds):
                     if obd.connection_check(timeout=0.3):
@@ -601,8 +894,8 @@ class App:
                         empty_since = None
                     else:
                         raise ObdCommunicationError(
-                            "The vehicle stopped responding to live-data requests. Check the ignition, "
-                            "cable connection and vehicle battery.")
+                            "The vehicle stopped responding to live-data requests.",
+                            key="live_no_response")
                 remaining = interval - (time.monotonic() - cycle_start)
                 if stop.wait(max(0.0, remaining)):
                     break
@@ -611,11 +904,11 @@ class App:
         def done(_):
             self.live_running = False
             if not self.closing:
-                self.live_rate.set("Refresh rate: stopped")
+                self.live_rate.set(self.T("live.rate_stopped"))
 
         def err(e):
             self.live_running = False
-            self.live_rate.set("Refresh rate: stopped")
+            self.live_rate.set(self.T("live.rate_stopped"))
             self._error(e)
         self.worker.submit(loop, done, err)
 
@@ -623,20 +916,122 @@ class App:
         self.live_stop.set()
 
     def _update_live(self, arg):
-        vals, rate = arg
+        vals, rate, stamp = arg
         if self.live_stop.is_set():
             return
-        self.live_rate.set(f"Refresh rate: {rate:.1f} Hz")
+        self.live_rate.set(self.T("live.rate", rate=f"{rate:.1f}"))
+        self.live_values.update(vals)
+        self.live_time = datetime.now()
+        for pid, v in vals.items():
+            if is_number(v):
+                st = self.live_stats.setdefault(pid, [v, v])
+                st[0], st[1] = min(st[0], v), max(st[1], v)
+        self._update_live_table(vals)
+        self.graph.add(stamp, vals)
+
+    def _update_live_table(self, vals):
         for pid, v in vals.items():
             if not self.live_tree.exists(str(pid)):
                 continue
-            p = PIDS[pid]
             mn = mx = ""
-            if isinstance(v, (int, float)):
-                st = self.live_stats.setdefault(pid, [v, v])
-                st[0], st[1] = min(st[0], v), max(st[1], v)
-                mn, mx = st
-            self.live_tree.item(str(pid), values=(p.name, v, p.unit, mn, mx))
+            if pid in self.live_stats:
+                mn, mx = (format_value(x) for x in self.live_stats[pid])
+            self.live_tree.item(str(pid), values=self._row(
+                pid_name(pid, self.tr), format_value(v), unit_name(PIDS[pid].unit, self.tr), mn, mx))
+
+    # ================================================================== report
+    def _report_pids(self) -> list[int]:
+        if self.live_selection:
+            return list(self.live_selection)
+        sup = set(self._supported_live_pids())
+        return [p for p in COMMON_PIDS if p in sup]
+
+    def save_report(self):
+        if self.report_busy:
+            return
+        if not self.info and self.dtcs is None and not self.live_values:
+            dialogs.message(self.root, self.tr, self.tr("report.save_title"),
+                            self.tr("report.no_data"))
+            return
+        include_vin = False
+        if self.info.get("vin"):
+            choice = dialogs.ask(self.root, self.tr, self.tr("report.ask_vin_title"),
+                                 self.tr("report.ask_vin_text"),
+                                 [("include", self.tr("report.include_vin")),
+                                  ("exclude", self.tr("report.exclude_vin")),
+                                  ("cancel", self.tr("dialog.cancel"))],
+                                 icon="question", default="exclude", cancel="cancel")
+            if choice == "cancel":
+                return
+            include_vin = choice == "include"
+        folder = self.settings.get("report_dir") or str(Path.home() / "Documents")
+        path = filedialog.asksaveasfilename(
+            parent=self.root, title=self.tr("report.save_title"), defaultextension=".pdf",
+            initialdir=folder if os.path.isdir(folder) else str(Path.home()),
+            initialfile=default_filename(),
+            filetypes=[(self.tr("report.file_type"), "*.pdf")])
+        if not path:
+            return
+        self.settings["report_dir"] = os.path.dirname(path)
+        save_settings(self.settings)
+        self.report_busy = True
+        self._set_status(self.tr("status.saving_report"))
+
+        obd = self.obd
+        if obd is not None and not self.live_running:
+            pids = self._report_pids()
+
+            def job():
+                values = obd.read_pids(pids) if pids else {}
+                return values, obd.battery_voltage()
+
+            def ok(res):
+                values, batt = res
+                if values:
+                    self.live_values = dict(values)
+                    self.live_time = datetime.now()
+                if batt is not None:
+                    self.info["battery"] = batt
+                self._write_report(path, include_vin)
+
+            def err(e):
+                log.warning("Snapshot for report failed: %s", e)
+                self._write_report(path, include_vin)
+            self.worker.submit(job, ok, err)
+        else:
+            self._write_report(path, include_vin)
+
+    def _snapshot(self) -> SessionSnapshot:
+        labels = {e: self.module_label(e) for e, *_ in self.info.get("ecus", [])}
+        for d in self.dtcs or []:
+            labels.setdefault(d.ecu_id, self.module_label(d.ecu_id))
+        values = {p: self.live_values[p] for p in (self.live_selection or self.live_values)
+                  if p in self.live_values}
+        return SessionSnapshot(
+            vin=self.info.get("vin"), battery=self.info.get("battery"),
+            protocol=self.info.get("protocol"),
+            interface=self.tr("device.simulator") if self.iface_is_sim else self.iface_label,
+            mil=self.info.get("mil"), module_labels=labels, dtcs=self.dtcs,
+            live=values, live_time=self.live_time)
+
+    def _write_report(self, path: str, include_vin: bool):
+        try:
+            report = build_report(self._snapshot(), self.tr, include_vin)
+            write_pdf(report, path)
+        except (ReportError, OSError) as e:
+            self.report_busy = False
+            self._set_status(self.tr("report.failed", detail=str(e)))
+            dialogs.message(self.root, self.tr, self.tr("report.save_title"),
+                            self.tr("report.failed", detail=str(e)), icon="error")
+            return
+        self.report_busy = False
+        self._set_status(self.tr("status.report_saved", path=path))
+        if dialogs.ask_yes_no(self.root, self.tr, self.tr("report.saved_title"),
+                              self.tr("report.saved_text", path=path), icon="info", default=True):
+            try:
+                os.startfile(path)
+            except OSError as e:
+                log.warning("Could not open report: %s", e)
 
 
 def main():

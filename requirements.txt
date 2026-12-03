@@ -1,0 +1,6 @@
+# Needed only for the PDF session report (the rest uses Python's own modules).
+fpdf2==2.9.0
+arabic-reshaper==3.1.0
+# 0.4.2 is pure Python. Newer versions (0.5+) ship a compiled DLL that Windows
+# Smart App Control / Application Control may block.
+python-bidi==0.4.2

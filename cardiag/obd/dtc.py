@@ -5,8 +5,9 @@ Raw format (SAE J2012): first byte bits 7-6 pick the letter
 bits 5-4 are the first digit (0-3), then three hex digits follow.
 Example: 0x03 0x01 -> P0301.
 
-Descriptions come from data files in cardiag/data/dtc/*.json so they can be
-extended (and translated to Arabic later) without changing the code.
+Descriptions come from data files in cardiag/data/dtc/<language>/*.json
+(e.g. en/generic_sae.json, ar/generic_sae.json) so they can be extended and
+translated without changing the code.
 """
 
 from __future__ import annotations
@@ -17,6 +18,12 @@ from functools import lru_cache
 from pathlib import Path
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data" / "dtc"
+
+# How a description was found (see lookup()):
+KNOWN = "known"                  # found in the requested language
+ENGLISH_ONLY = "english_only"    # only an English description exists
+MANUFACTURER = "manufacturer"    # maker-specific code, no brand data yet
+UNKNOWN = "unknown"              # generic code not in the database yet
 
 _LETTERS = "PCBU"
 
@@ -33,14 +40,16 @@ def encode_dtc(code: str) -> bytes:
     return bytes([(letter << 6) | (digit << 4) | (rest >> 8), rest & 0xFF])
 
 
-@lru_cache(maxsize=1)
-def _descriptions() -> dict[str, str]:
+@lru_cache(maxsize=None)
+def descriptions(lang: str = "en") -> dict[str, str]:
+    """All descriptions for one language, merged from every file in its folder."""
     table: dict[str, str] = {}
-    if DATA_DIR.is_dir():
-        for f in sorted(DATA_DIR.glob("*.json")):
+    folder = DATA_DIR / lang
+    if folder.is_dir():
+        for f in sorted(folder.glob("*.json")):
             with open(f, encoding="utf-8") as fh:
                 table.update({k.upper(): v for k, v in json.load(fh).items()
-                              if not k.startswith("_")})
+                              if not k.startswith("_") and v})
     return table
 
 
@@ -52,8 +61,24 @@ def is_manufacturer_specific(code: str) -> bool:
     return d in "12"
 
 
+def lookup(code: str, lang: str = "en") -> tuple[str | None, str]:
+    """Return (description or None, how it was found: KNOWN/ENGLISH_ONLY/...)."""
+    code = code.upper()
+    desc = descriptions(lang).get(code)
+    if desc:
+        return desc, KNOWN
+    if lang != "en":
+        desc = descriptions("en").get(code)
+        if desc:
+            return desc, ENGLISH_ONLY
+    if is_manufacturer_specific(code):
+        return None, MANUFACTURER
+    return None, UNKNOWN
+
+
 def describe(code: str) -> str:
-    desc = _descriptions().get(code.upper())
+    """English description, or a short English note when none is known."""
+    desc = descriptions("en").get(code.upper())
     if desc:
         return desc
     if is_manufacturer_specific(code):
