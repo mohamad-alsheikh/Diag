@@ -19,11 +19,17 @@ log = logging.getLogger("cardiag.obd")
 
 
 class ObdError(Exception):
-    pass
+    """An OBD problem. 'key' names a translated message (errors.<key>) for the UI."""
+    default_key: str | None = None
+
+    def __init__(self, message: str = "", key: str | None = None):
+        super().__init__(message)
+        self.key = key or self.default_key
 
 
 class ObdCommunicationError(ObdError):
     """The vehicle stopped answering diagnostic requests."""
+    default_key = "connection_lost"
 
 
 @dataclass(frozen=True)
@@ -47,8 +53,12 @@ NRC_TEXT = {
     0x33: "security access denied", 0x78: "response pending",
 }
 
-_DEFAULT_NAMES_11 = {0x7E8: "Engine (ECM)", 0x7E9: "Transmission (TCM)", 0x7EA: "Hybrid / other"}
-_DEFAULT_NAMES_29 = {0x10: "Engine (ECM)", 0x18: "Transmission (TCM)"}
+# Usual role of each OBD2 reply address (ISO 15765-4). Used when the module
+# does not report its own name.
+_ROLES_11 = {0x7E8: "engine", 0x7E9: "transmission", 0x7EA: "hybrid"}
+_ROLES_29 = {0x10: "engine", 0x18: "transmission"}
+_ROLE_NAMES = {"engine": "Engine (ECM)", "transmission": "Transmission (TCM)",
+               "hybrid": "Hybrid / other"}
 
 
 class ObdClient:
@@ -91,7 +101,7 @@ class ObdClient:
             self.bus.close()
         raise ObdError(
             "No answer from the car. Check: ignition ON, cable firmly in the OBD port, "
-            "and that the car uses CAN (most cars from 2008 onward do).")
+            "and that the car uses CAN (most cars from 2008 onward do).", key="no_answer")
 
     def disconnect(self):
         self.isotp = None
@@ -104,17 +114,20 @@ class ObdClient:
 
     def _require(self) -> IsoTp:
         if not self.isotp:
-            raise ObdError("Not connected")
+            raise ObdError("Not connected", key="not_connected")
         return self.isotp
 
     # ------------------------------------------------------------------ helpers
+    def ecu_role(self, ecu_id: int) -> str | None:
+        """'engine', 'transmission', 'hybrid' or None, from the reply address."""
+        if self.protocol and self.protocol.addressing.extended:
+            return _ROLES_29.get(ecu_id & 0xFF)
+        return _ROLES_11.get(ecu_id)
+
     def ecu_label(self, ecu_id: int) -> str:
         name = self.ecu_names.get(ecu_id)
         if not name:
-            if self.protocol and self.protocol.addressing.extended:
-                name = _DEFAULT_NAMES_29.get(ecu_id & 0xFF, "ECU")
-            else:
-                name = _DEFAULT_NAMES_11.get(ecu_id, "ECU")
+            name = _ROLE_NAMES.get(self.ecu_role(ecu_id), "ECU")
         return f"{name} [{ecu_id:X}]"
 
     @property
@@ -192,7 +205,8 @@ class ObdClient:
                 for code in parse_dtc_response(r.data):
                     out.append(Dtc(code, kind, r.ecu_id, self.ecu_label(r.ecu_id)))
         if not received:
-            raise ObdCommunicationError("No ECU responded while reading fault codes.")
+            raise ObdCommunicationError("No ECU responded while reading fault codes.",
+                                        key="codes_no_response")
         return out
 
     def clear_dtcs(self) -> dict[int, str]:
@@ -249,7 +263,7 @@ class ObdClient:
         """Read and decode several PIDs from one ECU (engine ECU by default)."""
         ecu = ecu or self.engine_ecu
         if ecu is None:
-            raise ObdError("Not connected")
+            raise ObdError("Not connected", key="not_connected")
         raw: dict[int, bytes] = {}
         wanted = list(dict.fromkeys(p for p in pids if p in PIDS))
         position = 0

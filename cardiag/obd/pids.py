@@ -47,9 +47,18 @@ def _lambda(d):
     return round(_u16(d) * 2 / 65536, 3)
 
 
+@dataclass(frozen=True)
+class MonitorStatus:
+    """PID 01, byte A: warning light (MIL) on/off and number of confirmed codes."""
+    mil_on: bool
+    dtc_count: int
+
+    def __str__(self):
+        return f"MIL {'ON' if self.mil_on else 'OFF'}, {self.dtc_count} DTC(s)"
+
+
 def _monitor_status(d):
-    mil = "ON" if d[0] & 0x80 else "OFF"
-    return f"MIL {mil}, {d[0] & 0x7F} DTC(s)"
+    return MonitorStatus(bool(d[0] & 0x80), d[0] & 0x7F)
 
 
 _FUEL_SYS = {0: "-", 1: "Open loop (cold)", 2: "Closed loop", 4: "Open loop (load/decel)",
