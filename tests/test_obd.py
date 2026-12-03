@@ -2,7 +2,7 @@
 
 import unittest
 
-from cardiag.obd import ObdClient, decode_dtc, describe
+from cardiag.obd import ObdClient, ObdCommunicationError, decode_dtc, describe
 from cardiag.obd.dtc import encode_dtc, parse_dtc_response
 from cardiag.obd.pids import PIDS, parse_support_bitmap
 from cardiag.sim import SimulatedCanBus
@@ -83,6 +83,15 @@ class SimulatorTests(unittest.TestCase):
         self.assertEqual(len(vals), 8)
         self.assertTrue(500 < vals[0x0C] < 1100)
 
+    def test_battery_voltage_is_available_from_simulator(self):
+        self.assertAlmostEqual(self.obd.battery_voltage(), 12.4, delta=0.06)
+
+    def test_silent_dtc_requests_are_reported_as_communication_loss(self):
+        from unittest.mock import patch
+        with patch.object(self.obd.isotp, "request", return_value=[]):
+            with self.assertRaises(ObdCommunicationError):
+                self.obd.read_dtcs()
+
     def test_isotp_multiframe_send(self):
         # 10-byte request forces FF+CF; sim ignores it but it must not crash
         iso = IsoTp(self.bus, OBD_11BIT)
@@ -102,6 +111,61 @@ class AutoDetectTests(unittest.TestCase):
         obd = ObdClient(SimulatedCanBus(bitrate=125_000))
         with self.assertRaises(ObdError):
             obd.connect()
+
+
+class MultiPidFallbackTests(unittest.TestCase):
+    def test_bad_multi_pid_replies_fall_back_and_remember_for_session(self):
+        for mode in ("negative", "partial", "malformed"):
+            with self.subTest(mode=mode):
+                bus = SimulatedCanBus(multi_pid_mode=mode)
+                obd = ObdClient(bus)
+                obd.connect()
+                try:
+                    pids = [0x01, 0x03, 0x04, 0x05, 0x06, 0x07, 0x0B,
+                            0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11]
+                    first = obd.read_pids(pids)
+                    self.assertEqual(set(first), set(pids))
+                    self.assertFalse(obd.multi_pid)
+                    self.assertEqual(bus.multi_pid_requests, 1)
+
+                    second = obd.read_pids(pids)
+                    self.assertEqual(set(second), set(pids))
+                    self.assertEqual(bus.multi_pid_requests, 1)
+                finally:
+                    obd.disconnect()
+
+    def test_complete_multi_pid_reply_keeps_multi_pid_enabled(self):
+        bus = SimulatedCanBus()
+        obd = ObdClient(bus)
+        obd.connect()
+        try:
+            pids = [0x0C, 0x05, 0x0D]
+            self.assertEqual(set(obd.read_pids(pids)), set(pids))
+            self.assertTrue(obd.multi_pid)
+            self.assertEqual(bus.multi_pid_requests, 1)
+        finally:
+            obd.disconnect()
+
+    def test_stopped_read_cancels_without_waiting_for_timeout(self):
+        import threading
+        import time
+        bus = SimulatedCanBus()
+        obd = ObdClient(bus)
+        obd.connect()
+        try:
+            bus.car_bitrate = 250_000  # simulate a disconnected vehicle
+            stop = threading.Event()
+            timer = threading.Timer(0.05, stop.set)
+            timer.start()
+            started = time.monotonic()
+            result = obd.read_pids([0x0C, 0x05], cancel_event=stop)
+            elapsed = time.monotonic() - started
+            timer.cancel()
+            self.assertEqual(result, {})
+            self.assertLess(elapsed, 0.3)
+            self.assertTrue(obd.multi_pid)  # A user stop is not an ECU incompatibility.
+        finally:
+            obd.disconnect()
 
 
 if __name__ == "__main__":

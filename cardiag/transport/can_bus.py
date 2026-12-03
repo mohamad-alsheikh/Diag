@@ -57,9 +57,11 @@ class CanBus:
 
     def close(self):
         if self.is_open:
-            self._close()
-            self.is_open = False
-            traffic_log.info("--- CAN closed ---")
+            try:
+                self._close()
+            finally:
+                self.is_open = False
+                traffic_log.info("--- CAN closed ---")
 
     def shutdown(self):
         """Close the bus and release the hardware completely."""

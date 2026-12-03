@@ -7,6 +7,7 @@ never freezes. Results come back to the window through a queue.
 from __future__ import annotations
 
 import logging
+import math
 import os
 import queue
 import threading
@@ -17,8 +18,9 @@ from tkinter.scrolledtext import ScrolledText
 
 from .. import __version__
 from ..applog import LOG_DIR, setup_logging
-from ..j2534 import PYTHON_BITS, list_devices
-from ..obd import PIDS, PROTOCOLS, ObdClient
+from ..j2534 import PYTHON_BITS, J2534Error, list_devices
+from ..j2534 import constants as J2534
+from ..obd import ObdCommunicationError, PIDS, PROTOCOLS, ObdClient
 from ..sim import SimulatedCanBus
 
 log = logging.getLogger("cardiag.gui")
@@ -28,6 +30,29 @@ AUTO_LABEL = "Auto detect"
 COMMON_PIDS = [0x0C, 0x0D, 0x05, 0x04, 0x11, 0x06, 0x07, 0x08, 0x09, 0x0B,
                0x0F, 0x10, 0x0E, 0x42, 0x5C, 0x2F, 0x46, 0x33]
 KIND_COLORS = {"Stored": "#c62828", "Pending": "#ef6c00", "Permanent": "#6a1b9a"}
+LOW_BATTERY_WARNING_VOLTAGE = 12.0
+
+
+def parse_poll_interval(value: str) -> float:
+    """Validate the live-data cycle interval in seconds."""
+    try:
+        interval = float(value)
+    except (TypeError, ValueError) as e:
+        raise ValueError("Enter a cycle interval from 0.2 to 5.0 seconds.") from e
+    if not math.isfinite(interval) or not 0.2 <= interval <= 5.0:
+        raise ValueError("The cycle interval must be from 0.2 to 5.0 seconds.")
+    return interval
+
+
+def battery_voltage_warning(voltage: float | None) -> str | None:
+    if voltage is None:
+        return ("The interface could not report battery voltage. Verify the battery is stable "
+                "before clearing codes. Continue anyway?")
+    if voltage < LOW_BATTERY_WARNING_VOLTAGE:
+        return (f"Battery voltage is low ({voltage:.2f} V; warning threshold "
+                f"{LOW_BATTERY_WARNING_VOLTAGE:.1f} V). Stabilize or charge the battery "
+                "before clearing codes. Continue anyway?")
+    return None
 
 
 class Worker(threading.Thread):
@@ -84,6 +109,9 @@ class App:
         self.obd: ObdClient | None = None
         self.live_stop = threading.Event()
         self.live_running = False
+        self.clear_pending = False
+        self.closing = False
+        self.connecting = False
         self.live_stats: dict[int, list] = {}
         self.devices = []
 
@@ -206,8 +234,14 @@ class App:
 
         right = ttk.Frame(pw)
         pw.add(right, weight=2)
-        self.live_rate = tk.StringVar(value="")
-        ttk.Label(right, textvariable=self.live_rate).pack(anchor="w")
+        controls = ttk.Frame(right)
+        controls.pack(fill="x")
+        self.live_rate = tk.StringVar(value="Refresh rate: -- Hz")
+        ttk.Label(controls, textvariable=self.live_rate).pack(side="left")
+        ttk.Label(controls, text="Cycle interval (s):").pack(side="right", padx=(8, 3))
+        self.live_interval_var = tk.StringVar(value="0.2")
+        ttk.Spinbox(controls, from_=0.2, to=5.0, increment=0.1, width=6,
+                    textvariable=self.live_interval_var).pack(side="right")
         cols = ("name", "value", "unit", "min", "max")
         self.live_tree = ttk.Treeview(right, columns=cols, show="headings")
         for c, t, w, a in (("name", "Parameter", 260, "w"), ("value", "Value", 110, "e"),
@@ -249,6 +283,17 @@ class App:
         t.configure(state="disabled")
 
     def _error(self, e: Exception):
+        if self.closing:
+            return
+        lost_codes = (J2534.ERR_DEVICE_NOT_CONNECTED, J2534.ERR_INVALID_DEVICE_ID,
+                      J2534.ERR_INVALID_CHANNEL_ID)
+        if isinstance(e, ObdCommunicationError) or (
+                isinstance(e, J2534Error) and e.code in lost_codes):
+            message = str(e)
+            self.status_var.set("Connection lost; closing the diagnostic channel...")
+            messagebox.showwarning("Connection lost", message)
+            self.disconnect(then=lambda _: self.status_var.set(f"Connection lost: {message}"))
+            return
         self.status_var.set(f"Error: {e}")
         messagebox.showerror("CarDiag", str(e))
 
@@ -257,6 +302,8 @@ class App:
         for b in (self.read_codes_btn, self.clear_codes_btn, self.live_start_btn,
                   self.live_stop_btn, self.refresh_info_btn):
             b.configure(state=state)
+        self.clear_codes_btn.configure(state=("disabled" if not connected or self.clear_pending
+                                              else "normal"))
         self.connect_btn.configure(text="Disconnect" if connected else "Connect")
         combo_state = "disabled" if connected else "readonly"
         self.dev_combo.configure(state=combo_state)
@@ -289,6 +336,8 @@ class App:
             self.connect()
 
     def connect(self):
+        if self.closing or self.connecting:
+            return
         idx = self.dev_combo.current()
         proto_idx = self.proto_combo.current()
         option = None if proto_idx <= 0 else PROTOCOLS[proto_idx - 1]
@@ -308,6 +357,7 @@ class App:
 
         self.connect_btn.configure(state="disabled")
         self.status_var.set("Connecting... (trying CAN speeds)")
+        self.connecting = True
 
         def job():
             bus = make_bus()
@@ -321,6 +371,12 @@ class App:
             return bus, obd, opt, info
 
         def ok(res):
+            self.connecting = False
+            if self.closing:
+                bus, _, _, _ = res
+                self.worker.submit(bus.shutdown, lambda _: self.root.destroy(),
+                                   lambda _: self.root.destroy())
+                return
             self.bus, self.obd, opt, info = res
             self.connect_btn.configure(state="normal")
             self._set_connected(True)
@@ -330,6 +386,10 @@ class App:
             self.read_codes()
 
         def err(e):
+            self.connecting = False
+            if self.closing:
+                self.root.destroy()
+                return
             self.connect_btn.configure(state="normal")
             self._error(e)
 
@@ -369,12 +429,14 @@ class App:
     def read_vehicle_info(self):
         self.stop_live()
         self.status_var.set("Reading vehicle info...")
-        self.worker.submit(lambda: self._collect_info(self.obd),
+        obd = self.obd
+        self.worker.submit(lambda: self._collect_info(obd),
                            lambda info: (self._show_info(info), self.status_var.set("Vehicle info updated")),
                            self._error)
 
     def disconnect(self, then=None):
         self.stop_live()
+        self.clear_pending = False
         bus, self.bus, self.obd = self.bus, None, None
         self._set_connected(False)
         self.status_var.set("Disconnected")
@@ -386,9 +448,15 @@ class App:
         self.worker.submit(job, then, lambda e: then and then(None))
 
     def on_close(self):
-        if self.obd is not None:
+        if self.closing:
+            return
+        self.closing = True
+        self.connect_btn.configure(state="disabled")
+        self.stop_live()
+        if self.obd is not None or self.bus is not None:
             self.disconnect(then=lambda _: self.root.destroy())
-            self.root.after(3000, self.root.destroy)   # don't hang forever
+        elif self.connecting:
+            self.status_var.set("Closing after the connection attempt finishes...")
         else:
             self.root.destroy()
 
@@ -396,7 +464,8 @@ class App:
     def read_codes(self):
         self.stop_live()
         self.status_var.set("Reading fault codes...")
-        self.worker.submit(lambda: self.obd.read_dtcs(), self._show_codes, self._error)
+        obd = self.obd
+        self.worker.submit(lambda: obd.read_dtcs(), self._show_codes, self._error)
 
     def _show_codes(self, dtcs):
         self.codes_tree.delete(*self.codes_tree.get_children())
@@ -410,6 +479,26 @@ class App:
         self.nb.select(1)
 
     def clear_codes(self):
+        if not self.obd or self.clear_pending:
+            return
+        self.stop_live()
+        self.clear_pending = True
+        self._set_connected(True)
+        self.status_var.set("Checking battery voltage before clearing codes...")
+        obd = self.obd
+
+        def voltage_read(value):
+            if self.closing or self.obd is not obd:
+                return
+            warning = battery_voltage_warning(value)
+            if warning and not messagebox.askyesno("Battery voltage warning", warning, icon="warning"):
+                self._finish_clear("Clear cancelled; battery voltage needs attention.")
+                return
+            self._confirm_clear_codes(obd)
+
+        self.worker.submit(obd.battery_voltage, voltage_read, self._clear_failed)
+
+    def _confirm_clear_codes(self, obd: ObdClient):
         if not messagebox.askyesno(
                 "Clear fault codes",
                 "Ignition must be ON and the engine OFF.\n\n"
@@ -417,18 +506,30 @@ class App:
                 "readiness monitors in every emissions module.\n"
                 "Permanent codes stay until the car proves the fault is fixed.\n\n"
                 "Continue?", icon="warning"):
+            self._finish_clear("Clear cancelled.")
             return
-        self.stop_live()
         self.status_var.set("Clearing codes...")
 
         def ok(result):
+            self._finish_clear()
             if not result:
                 messagebox.showwarning("Clear codes", "No module confirmed the clear.")
             else:
-                lines = [f"{self.obd.ecu_label(e)}: {r}" for e, r in result.items()]
+                lines = [f"{obd.ecu_label(e)}: {r}" for e, r in result.items()]
                 messagebox.showinfo("Clear codes", "\n".join(lines))
             self.read_codes()
-        self.worker.submit(lambda: self.obd.clear_dtcs(), ok, self._error)
+        self.worker.submit(obd.clear_dtcs, ok, self._clear_failed)
+
+    def _clear_failed(self, error: Exception):
+        self._finish_clear()
+        self._error(error)
+
+    def _finish_clear(self, status: str | None = None):
+        self.clear_pending = False
+        if self.obd is not None:
+            self._set_connected(True)
+        if status:
+            self.status_var.set(status)
 
     # ================================================================== live data
     def _fill_pid_list(self):
@@ -453,6 +554,11 @@ class App:
         if not pids:
             messagebox.showinfo("Live data", "Pick at least one parameter on the left.")
             return
+        try:
+            interval = parse_poll_interval(self.live_interval_var.get())
+        except ValueError as e:
+            messagebox.showerror("Live data", str(e))
+            return
         pids.sort(key=lambda p: COMMON_PIDS.index(p) if p in COMMON_PIDS else 100 + p)
         self.live_tree.delete(*self.live_tree.get_children())
         self.live_stats = {}
@@ -465,20 +571,39 @@ class App:
         self.status_var.set("Live data running")
 
         def loop():
-            t0, n = time.monotonic(), 0
+            starts = []
+            missed_cycles = 0
             while not stop.is_set():
-                vals = obd.read_pids(pids)
-                n += 1
-                rate = n / max(0.001, time.monotonic() - t0)
+                cycle_start = time.monotonic()
+                vals = obd.read_pids(pids, cancel_event=stop)
+                if stop.is_set():
+                    break
+                if vals:
+                    missed_cycles = 0
+                else:
+                    missed_cycles += 1
+                starts.append(cycle_start)
+                starts = [stamp for stamp in starts if cycle_start - stamp <= 5.0]
+                elapsed = starts[-1] - starts[0] if len(starts) > 1 else 0.0
+                rate = (len(starts) - 1) / elapsed if elapsed > 0 else 0.0
                 ui.put((self._update_live, (vals, rate)))
+                if missed_cycles >= 2:
+                    raise ObdCommunicationError(
+                        "The vehicle stopped responding to live-data requests. Check the ignition, "
+                        "cable connection and vehicle battery.")
+                remaining = interval - (time.monotonic() - cycle_start)
+                if stop.wait(max(0.0, remaining)):
+                    break
             return None
 
         def done(_):
             self.live_running = False
-            self.live_rate.set("Stopped")
+            if not self.closing:
+                self.live_rate.set("Refresh rate: stopped")
 
         def err(e):
             self.live_running = False
+            self.live_rate.set("Refresh rate: stopped")
             self._error(e)
         self.worker.submit(loop, done, err)
 
@@ -489,7 +614,7 @@ class App:
         vals, rate = arg
         if self.live_stop.is_set():
             return
-        self.live_rate.set(f"{rate:.1f} updates/second")
+        self.live_rate.set(f"Refresh rate: {rate:.1f} Hz")
         for pid, v in vals.items():
             if not self.live_tree.exists(str(pid)):
                 continue

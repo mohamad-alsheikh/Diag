@@ -22,6 +22,10 @@ class ObdError(Exception):
     pass
 
 
+class ObdCommunicationError(ObdError):
+    """The vehicle stopped answering diagnostic requests."""
+
+
 @dataclass(frozen=True)
 class ProtocolOption:
     label: str
@@ -173,10 +177,15 @@ class ObdClient:
     def read_dtcs(self) -> list[Dtc]:
         iso = self._require()
         out: list[Dtc] = []
+        received = False
         for mode, kind in ((0x03, "Stored"), (0x07, "Pending"), (0x0A, "Permanent")):
-            for r in self._positive(iso.request(bytes([mode]), timeout=1.0), mode):
+            replies = iso.request(bytes([mode]), timeout=1.0)
+            received = received or bool(replies)
+            for r in self._positive(replies, mode):
                 for code in parse_dtc_response(r.data):
                     out.append(Dtc(code, kind, r.ecu_id, self.ecu_label(r.ecu_id)))
+        if not received:
+            raise ObdCommunicationError("No ECU responded while reading fault codes.")
         return out
 
     def clear_dtcs(self) -> dict[int, str]:
@@ -191,42 +200,85 @@ class ObdClient:
         return result
 
     # ------------------------------------------------------------------ live data
-    def _parse_mode01(self, data: bytes) -> dict[int, bytes]:
+    def _parse_mode01(self, data: bytes) -> tuple[dict[int, bytes], bool]:
         out = {}
+        if len(data) < 2 or data[0] != 0x41:
+            return out, False
         i = 1
         while i < len(data):
             p = PIDS.get(data[i])
-            if p is None or i + 1 + p.size > len(data):
-                break
+            if p is None or data[i] in out or i + 1 + p.size > len(data):
+                return out, False
             out[data[i]] = data[i + 1:i + 1 + p.size]
             i += 1 + p.size
-        return out
+        return out, i == len(data)
 
-    def _query(self, ecu: int, pids: list[int]) -> dict[int, bytes]:
+    def _query(self, ecu: int, pids: list[int], cancel_event=None) -> tuple[dict[int, bytes], bool]:
         iso = self._require()
-        replies = self._positive(
-            iso.request(bytes([0x01, *pids]), ecu_id=ecu, timeout=0.5), 0x01)
-        return self._parse_mode01(replies[0].data) if replies else {}
+        replies = iso.request(bytes([0x01, *pids]), ecu_id=ecu, timeout=0.5,
+                              cancel_event=cancel_event)
+        if not replies or any(r.is_negative for r in replies):
+            return {}, False
+        parsed: dict[int, bytes] = {}
+        complete = len(replies) == 1
+        for reply in replies:
+            values, well_formed = self._parse_mode01(reply.data)
+            parsed.update(values)
+            complete = complete and well_formed
+        return parsed, complete and set(parsed) == set(pids)
 
-    def read_pids(self, pids: list[int], ecu: int | None = None) -> dict[int, object]:
+    def read_pids(self, pids: list[int], ecu: int | None = None,
+                  cancel_event=None) -> dict[int, object]:
         """Read and decode several PIDs from one ECU (engine ECU by default)."""
         ecu = ecu or self.engine_ecu
         if ecu is None:
             raise ObdError("Not connected")
         raw: dict[int, bytes] = {}
-        wanted = [p for p in pids if p in PIDS]
-        step = 6 if self.multi_pid else 1
-        for i in range(0, len(wanted), step):
-            group = wanted[i:i + step]
-            got = self._query(ecu, group)
-            if step > 1 and not got:
-                # Some ECUs don't accept several PIDs in one request
-                for p in group:
-                    got.update(self._query(ecu, [p]))
-                if got:
-                    log.info("ECU %X needs one PID per request; switching mode", ecu)
-                    self.multi_pid = False
-            raw.update(got)
+        wanted = list(dict.fromkeys(p for p in pids if p in PIDS))
+        position = 0
+        missed_single = 0
+        while position < len(wanted):
+            if cancel_event is not None and cancel_event.is_set():
+                break
+            remaining = len(wanted) - position
+            group = (wanted[position:position + min(6, remaining)]
+                     if self.multi_pid and remaining > 1 else [wanted[position]])
+            if len(group) == 1:
+                got, _ = self._query(ecu, group, cancel_event)
+                raw.update(got)
+                missed_single = 0 if got else missed_single + 1
+                position += 1
+                if missed_single >= 3:
+                    break
+                continue
+
+            got, complete = self._query(ecu, group, cancel_event)
+            if cancel_event is not None and cancel_event.is_set():
+                break
+            if complete:
+                raw.update(got)
+                position += len(group)
+                continue
+
+            self.multi_pid = False
+            log.info("ECU %X returned a negative, partial or malformed multi-PID reply; "
+                     "using single-PID requests for this session", ecu)
+            fallback = {}
+            missed_fallback = 0
+            for pid in group:
+                if cancel_event is not None and cancel_event.is_set():
+                    break
+                values, _ = self._query(ecu, [pid], cancel_event)
+                fallback.update(values)
+                missed_fallback = 0 if values else missed_fallback + 1
+                if missed_fallback >= 3:
+                    break
+            raw.update(fallback)
+            position += len(group)
+            # Avoid issuing the rest of a large live-data selection after a
+            # whole fallback group gets no reply (likely cable/vehicle loss).
+            if not fallback and not (cancel_event is not None and cancel_event.is_set()):
+                break
         values = {}
         for pid, data in raw.items():
             try:

@@ -16,6 +16,7 @@ from __future__ import annotations
 import logging
 import time
 from dataclasses import dataclass
+from threading import Event
 from typing import Callable
 
 from .can_bus import CanBus, CanFrame, RxFilter
@@ -149,13 +150,16 @@ class IsoTp:
     # ------------------------------------------------------------------
     def request(self, payload: bytes, ecu_id: int | None = None,
                 timeout: float = 1.0, settle: float = 0.12,
-                pending_timeout: float = 5.0) -> list[EcuResponse]:
+                pending_timeout: float = 5.0,
+                cancel_event: Event | None = None) -> list[EcuResponse]:
         """Send a request and collect the answers.
 
         ecu_id=None   -> functional request (all ECUs), wait 'settle' seconds of
                          silence after the last answer to catch slow ECUs.
         ecu_id=0x7E8  -> physical request to that one ECU (reply ID given).
         """
+        if cancel_event is not None and cancel_event.is_set():
+            return []
         self.bus.flush_rx()
         if ecu_id is None:
             tx_id, fc_from = self.addr.functional_id, None
@@ -172,12 +176,19 @@ class IsoTp:
         deadline = now + timeout
 
         while True:
+            if cancel_event is not None and cancel_event.is_set():
+                break
             now = time.monotonic()
             if now >= deadline:
                 break
-            f = self.bus.recv(deadline - now)
+            wait = deadline - now
+            if cancel_event is not None:
+                wait = min(wait, 0.05)
+            f = self.bus.recv(wait)
             if f is None:
-                break
+                if cancel_event is None:
+                    break
+                continue
             cid = f.can_id
             if not self.addr.is_response(cid) or not f.data:
                 continue

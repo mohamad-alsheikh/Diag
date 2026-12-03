@@ -148,9 +148,10 @@ class J2534Device:
 
     def close(self):
         if self.device_id is not None:
-            code = self.dll.PassThruClose(self.device_id)
-            log.info("PassThruClose -> %s", C.ERROR_NAMES.get(code, code))
-            self.device_id = None
+            device_id, self.device_id = self.device_id, None
+            code = self.dll.PassThruClose(device_id)
+            level = logging.INFO if code == C.STATUS_NOERROR else logging.WARNING
+            log.log(level, "PassThruClose -> %s", C.ERROR_NAMES.get(code, code))
 
     def read_version(self) -> dict:
         fw = ctypes.create_string_buffer(80)
@@ -201,9 +202,10 @@ class J2534Channel:
 
     def disconnect(self):
         if self.channel_id is not None:
-            code = self.dll.PassThruDisconnect(self.channel_id)
-            log.info("PassThruDisconnect -> %s", C.ERROR_NAMES.get(code, code))
-            self.channel_id = None
+            channel_id, self.channel_id = self.channel_id, None
+            code = self.dll.PassThruDisconnect(channel_id)
+            level = logging.INFO if code == C.STATUS_NOERROR else logging.WARNING
+            log.log(level, "PassThruDisconnect -> %s", C.ERROR_NAMES.get(code, code))
 
     def write(self, msgs: list[PassThruMessage], timeout_ms: int = 100) -> int:
         arr = (PASSTHRU_MSG * len(msgs))(*[_to_struct(m) for m in msgs])

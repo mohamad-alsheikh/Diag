@@ -1,8 +1,8 @@
 # CarDiag – Phase 1 (OBD2 over CAN)
 
-Read-only, multi-brand car diagnostics through any J2534 pass-thru cable.
-Phase 1 reads and clears OBD2 fault codes, shows live data, and reads the VIN.
-It also writes a log of all raw traffic.
+Multi-brand OBD2 diagnostics through a J2534 pass-thru cable.
+Phase 1 reads OBD2 fault codes, shows live data, reads the VIN, and offers an
+explicitly confirmed code-clear operation. It also writes a log of raw traffic.
 
 ## 1. What to install (one time)
 
@@ -45,6 +45,11 @@ py -3.12-32 run_gui.py
 ```
 
 In the window, choose **Simulator (no car needed)** and click **Connect**.
+Live data uses a 0.2-second minimum cycle interval by default; adjust it in the
+Live data tab and watch the measured refresh rate. If a vehicle rejects a
+multi-PID reply, the app falls back to single-PID requests for the session.
+Before clearing codes, the app checks J2534 battery voltage when available and
+asks for confirmation if it is below 12.0 V or cannot be read.
 
 ## 3. First test on a real car
 

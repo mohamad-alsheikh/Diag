@@ -86,9 +86,15 @@ class SimEcu:
 class SimulatedCanBus(CanBus):
     description = "Simulator (no car)"
 
-    def __init__(self, bitrate: int = 500_000, extended: bool = False):
+    def __init__(self, bitrate: int = 500_000, extended: bool = False,
+                 multi_pid_mode: str = "complete", battery_voltage: float = 12.4):
         super().__init__()
         self.car_bitrate, self.car_extended = bitrate, extended
+        if multi_pid_mode not in ("complete", "negative", "partial", "malformed"):
+            raise ValueError("multi_pid_mode must be complete, negative, partial or malformed")
+        self.multi_pid_mode = multi_pid_mode
+        self.sim_battery_voltage = battery_voltage
+        self.multi_pid_requests = 0
         self.t0 = time.monotonic()
         self._rx: deque[CanFrame] = deque()
         t = self._t
@@ -125,7 +131,7 @@ class SimulatedCanBus(CanBus):
         return time.monotonic() - self.t0
 
     def battery_voltage(self) -> float | None:
-        return round(12.4 + random.uniform(-0.05, 0.05), 2)
+        return round(self.sim_battery_voltage + random.uniform(-0.05, 0.05), 2)
 
     def _open(self, bitrate, extended, filters):
         self._rx.clear()
@@ -148,7 +154,19 @@ class SimulatedCanBus(CanBus):
                     self._reply(ecu, ecu.out_queue.popleft())
             elif pci == 0:
                 n = frame.data[0] & 0xF
-                resp = ecu.handle(bytes(frame.data[1:1 + n]))
+                req = bytes(frame.data[1:1 + n])
+                if len(req) > 2 and req[0] == 0x01:
+                    self.multi_pid_requests += 1
+                    if self.multi_pid_mode == "negative":
+                        resp = bytes([0x7F, req[0], 0x12])
+                    elif self.multi_pid_mode == "partial":
+                        resp = ecu.handle(req[:2])
+                    elif self.multi_pid_mode == "malformed":
+                        resp = b"\x41\x0C"
+                    else:
+                        resp = ecu.handle(req)
+                else:
+                    resp = ecu.handle(req)
                 if resp is not None:
                     for f in ecu.segment(resp):
                         self._reply(ecu, f)
