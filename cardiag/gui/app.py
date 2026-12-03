@@ -224,23 +224,31 @@ class App:
         self._restore_state()
 
     def _build_connection_bar(self):
-        bar = ttk.Frame(self.root, padding=(8, 8, 8, 4))
+        # Two rows, so nothing is pushed off the window on smaller screens:
+        # row 1 = cable, protocol and the Connect button; row 2 = battery,
+        # report and language.
+        bar = ttk.Frame(self.root, padding=(8, 8, 8, 2))
         bar.pack(side="top", fill="x")
+        row2 = ttk.Frame(self.root, padding=(8, 2, 8, 4))
+        row2.pack(side="top", fill="x")
         s, e = self.start, self.end
 
-        # end side first, so it keeps its room when the window is narrow:
-        # language, report, battery
+        ttk.Label(row2, textvariable=self.batt_var, font=FONT_BOLD).pack(side=s)
         langs = list(LANGUAGES)
-        self.lang_combo = ttk.Combobox(bar, state="readonly", width=9, font=FONT,
+        self.lang_combo = ttk.Combobox(row2, state="readonly", width=9, font=FONT,
                                        values=[LANGUAGES[k] for k in langs])
         self.lang_combo.current(langs.index(self.tr.lang))
         self.lang_combo.bind("<<ComboboxSelected>>", lambda ev: self.change_language(
             langs[self.lang_combo.current()]))
         self.lang_combo.pack(side=e)
-        ttk.Label(bar, text=self.T("lang.label"), font=FONT).pack(side=e, padx=4)
-        self.report_btn = ttk.Button(bar, text=self.T("bar.save_report"), command=self.save_report)
-        self.report_btn.pack(side=e, padx=10)
-        ttk.Label(bar, textvariable=self.batt_var, font=FONT_BOLD).pack(side=e, padx=6)
+        ttk.Label(row2, text=self.T("lang.label"), font=FONT).pack(side=e, padx=4)
+        self.report_btn = ttk.Button(row2, text=self.T("bar.save_report"), command=self.save_report)
+        self.report_btn.pack(side=e, padx=16)
+
+        # Connect button first in packing order so it always keeps its size
+        self.connect_btn = ttk.Button(bar, text=self.T("bar.connect"), command=self.toggle_connect,
+                                      style="Accent.TButton", width=16)
+        self.connect_btn.pack(side=e)
 
         ttk.Label(bar, text=self.T("bar.interface"), font=FONT).pack(side=s)
         self.dev_combo = ttk.Combobox(bar, state="readonly", width=30, font=FONT,
@@ -257,9 +265,6 @@ class App:
         self.proto_combo.bind("<<ComboboxSelected>>",
                               lambda ev: setattr(self, "protocol_index", self.proto_combo.current()))
         self.proto_combo.pack(side=s, padx=4)
-        self.connect_btn = ttk.Button(bar, text=self.T("bar.connect"), command=self.toggle_connect,
-                                      style="Accent.TButton", width=14)
-        self.connect_btn.pack(side=s, padx=8)
         self._fill_device_combo()
 
     def _build_tabs(self):
