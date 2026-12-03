@@ -1,0 +1,74 @@
+# ---------------------------------------------------------------
+# Secrets: API keys, tokens, passwords (AI keys come in Phase 3)
+# ---------------------------------------------------------------
+.env
+.env.*
+!.env.example
+*.env
+secrets.json
+secrets.*
+credentials.json
+*credentials*.json
+api_keys.*
+*apikey*
+*api_key*
+*.key
+*.pem
+*.pfx
+*.p12
+*.crt
+*.token
+config.local.*
+.claude/settings.local.json
+
+# ---------------------------------------------------------------
+# Logs (may contain VINs and customer car data)
+# ---------------------------------------------------------------
+logs/
+*.log
+
+# ---------------------------------------------------------------
+# Licensed / third-party software - never commit
+# (J2534 vendor drivers, installers, firmware, OEM data files)
+# ---------------------------------------------------------------
+*.dll
+*.exe
+*.msi
+*.msix
+*.cab
+*.sys
+*.inf
+*.cat
+*.bin
+*.hex
+*.s19
+*.frf
+*.sgo
+*.odx
+*.pdx
+*.cbf
+*.cff
+*.smr-d
+vendor/
+third_party/
+drivers/
+licensed/
+installers/
+oem_data/
+
+# ---------------------------------------------------------------
+# Python and tooling
+# ---------------------------------------------------------------
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+build/
+dist/
+*.egg-info/
+.pytest_cache/
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
