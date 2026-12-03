@@ -1,7 +1,11 @@
 import unittest
 from unittest.mock import Mock, patch
 
-from cardiag.gui.app import battery_voltage_warning, parse_poll_interval
+from cardiag.gui.validation import (
+    battery_voltage_warning,
+    live_data_loss_check_due,
+    parse_poll_interval,
+)
 from cardiag.transport.j2534_bus import J2534CanBus
 
 
@@ -24,6 +28,14 @@ class BatteryWarningTests(unittest.TestCase):
     def test_does_not_warn_at_or_above_threshold(self):
         self.assertIsNone(battery_voltage_warning(12.0))
         self.assertIsNone(battery_voltage_warning(12.6))
+
+
+class LiveDataLossThresholdTests(unittest.TestCase):
+    def test_requires_both_minimum_cycles_and_grace_period(self):
+        self.assertFalse(live_data_loss_check_due(5, 1.99))
+        self.assertFalse(live_data_loss_check_due(4, 2.0))
+        self.assertTrue(live_data_loss_check_due(5, 2.0))
+        self.assertTrue(live_data_loss_check_due(8, 3.0))
 
 
 class J2534ShutdownTests(unittest.TestCase):

@@ -86,6 +86,11 @@ class SimulatorTests(unittest.TestCase):
     def test_battery_voltage_is_available_from_simulator(self):
         self.assertAlmostEqual(self.obd.battery_voltage(), 12.4, delta=0.06)
 
+    def test_connection_check_detects_vehicle_response_and_loss(self):
+        self.assertTrue(self.obd.connection_check())
+        self.bus.car_bitrate = 125_000
+        self.assertFalse(self.obd.connection_check(timeout=0.05))
+
     def test_silent_dtc_requests_are_reported_as_communication_loss(self):
         from unittest.mock import patch
         with patch.object(self.obd.isotp, "request", return_value=[]):

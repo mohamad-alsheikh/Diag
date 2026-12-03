@@ -7,7 +7,6 @@ never freezes. Results come back to the window through a queue.
 from __future__ import annotations
 
 import logging
-import math
 import os
 import queue
 import threading
@@ -22,6 +21,7 @@ from ..j2534 import PYTHON_BITS, J2534Error, list_devices
 from ..j2534 import constants as J2534
 from ..obd import ObdCommunicationError, PIDS, PROTOCOLS, ObdClient
 from ..sim import SimulatedCanBus
+from .validation import battery_voltage_warning, live_data_loss_check_due, parse_poll_interval
 
 log = logging.getLogger("cardiag.gui")
 
@@ -30,31 +30,6 @@ AUTO_LABEL = "Auto detect"
 COMMON_PIDS = [0x0C, 0x0D, 0x05, 0x04, 0x11, 0x06, 0x07, 0x08, 0x09, 0x0B,
                0x0F, 0x10, 0x0E, 0x42, 0x5C, 0x2F, 0x46, 0x33]
 KIND_COLORS = {"Stored": "#c62828", "Pending": "#ef6c00", "Permanent": "#6a1b9a"}
-LOW_BATTERY_WARNING_VOLTAGE = 12.0
-
-
-def parse_poll_interval(value: str) -> float:
-    """Validate the live-data cycle interval in seconds."""
-    try:
-        interval = float(value)
-    except (TypeError, ValueError) as e:
-        raise ValueError("Enter a cycle interval from 0.2 to 5.0 seconds.") from e
-    if not math.isfinite(interval) or not 0.2 <= interval <= 5.0:
-        raise ValueError("The cycle interval must be from 0.2 to 5.0 seconds.")
-    return interval
-
-
-def battery_voltage_warning(voltage: float | None) -> str | None:
-    if voltage is None:
-        return ("The interface could not report battery voltage. Verify the battery is stable "
-                "before clearing codes. Continue anyway?")
-    if voltage < LOW_BATTERY_WARNING_VOLTAGE:
-        return (f"Battery voltage is low ({voltage:.2f} V; warning threshold "
-                f"{LOW_BATTERY_WARNING_VOLTAGE:.1f} V). Stabilize or charge the battery "
-                "before clearing codes. Continue anyway?")
-    return None
-
-
 class Worker(threading.Thread):
     """Runs jobs one after another, away from the window thread."""
 
@@ -112,6 +87,8 @@ class App:
         self.clear_pending = False
         self.closing = False
         self.connecting = False
+        self.close_timeout_id = None
+        self.ui_poll_after_id = None
         self.live_stats: dict[int, list] = {}
         self.devices = []
 
@@ -136,7 +113,7 @@ class App:
         logging.getLogger("cardiag").addHandler(handler)
         self.refresh_devices()
         self._set_connected(False)
-        self.root.after(50, self._poll_ui)
+        self.ui_poll_after_id = self.root.after(50, self._poll_ui)
 
     # ================================================================== layout
     def _build_connection_bar(self):
@@ -265,13 +242,15 @@ class App:
 
     # ================================================================== plumbing
     def _poll_ui(self):
+        self.ui_poll_after_id = None
         try:
             for _ in range(200):
                 fn, arg = self.ui_queue.get_nowait()
                 fn(arg)
         except queue.Empty:
             pass
-        self.root.after(50, self._poll_ui)
+        if not self.closing:
+            self.ui_poll_after_id = self.root.after(50, self._poll_ui)
 
     def _append_log(self, line: str):
         t = self.log_text
@@ -374,8 +353,8 @@ class App:
             self.connecting = False
             if self.closing:
                 bus, _, _, _ = res
-                self.worker.submit(bus.shutdown, lambda _: self.root.destroy(),
-                                   lambda _: self.root.destroy())
+                self.worker.submit(bus.shutdown, lambda _: self._finish_close(),
+                                   lambda _: self._finish_close())
                 return
             self.bus, self.obd, opt, info = res
             self.connect_btn.configure(state="normal")
@@ -388,7 +367,7 @@ class App:
         def err(e):
             self.connecting = False
             if self.closing:
-                self.root.destroy()
+                self._finish_close()
                 return
             self.connect_btn.configure(state="normal")
             self._error(e)
@@ -454,11 +433,35 @@ class App:
         self.connect_btn.configure(state="disabled")
         self.stop_live()
         if self.obd is not None or self.bus is not None:
-            self.disconnect(then=lambda _: self.root.destroy())
+            self.close_timeout_id = self.root.after(5000, self._force_close)
+            self.disconnect(then=lambda _: self._finish_close())
         elif self.connecting:
+            self.close_timeout_id = self.root.after(5000, self._force_close)
             self.status_var.set("Closing after the connection attempt finishes...")
         else:
+            self._finish_close()
+
+    def _finish_close(self):
+        if self.close_timeout_id is not None:
+            try:
+                self.root.after_cancel(self.close_timeout_id)
+            except tk.TclError:
+                pass
+            self.close_timeout_id = None
+        if self.ui_poll_after_id is not None:
+            try:
+                self.root.after_cancel(self.ui_poll_after_id)
+            except tk.TclError:
+                pass
+            self.ui_poll_after_id = None
+        try:
             self.root.destroy()
+        except tk.TclError:
+            pass
+
+    def _force_close(self):
+        self.close_timeout_id = None
+        self._finish_close()
 
     # ================================================================== codes
     def read_codes(self):
@@ -573,6 +576,7 @@ class App:
         def loop():
             starts = []
             missed_cycles = 0
+            empty_since = None
             while not stop.is_set():
                 cycle_start = time.monotonic()
                 vals = obd.read_pids(pids, cancel_event=stop)
@@ -580,17 +584,25 @@ class App:
                     break
                 if vals:
                     missed_cycles = 0
+                    empty_since = None
                 else:
                     missed_cycles += 1
+                    if empty_since is None:
+                        empty_since = cycle_start
                 starts.append(cycle_start)
                 starts = [stamp for stamp in starts if cycle_start - stamp <= 5.0]
                 elapsed = starts[-1] - starts[0] if len(starts) > 1 else 0.0
                 rate = (len(starts) - 1) / elapsed if elapsed > 0 else 0.0
                 ui.put((self._update_live, (vals, rate)))
-                if missed_cycles >= 2:
-                    raise ObdCommunicationError(
-                        "The vehicle stopped responding to live-data requests. Check the ignition, "
-                        "cable connection and vehicle battery.")
+                empty_seconds = time.monotonic() - empty_since if empty_since is not None else 0.0
+                if live_data_loss_check_due(missed_cycles, empty_seconds):
+                    if obd.connection_check(timeout=0.3):
+                        missed_cycles = 0
+                        empty_since = None
+                    else:
+                        raise ObdCommunicationError(
+                            "The vehicle stopped responding to live-data requests. Check the ignition, "
+                            "cable connection and vehicle battery.")
                 remaining = interval - (time.monotonic() - cycle_start)
                 if stop.wait(max(0.0, remaining)):
                     break

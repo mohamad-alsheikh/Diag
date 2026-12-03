@@ -173,6 +173,13 @@ class ObdClient:
     def battery_voltage(self) -> float | None:
         return self.bus.battery_voltage()
 
+    def connection_check(self, timeout: float = 0.3) -> bool:
+        """Send a quick Mode 01 PID 00 request to confirm an ECU still answers."""
+        iso = self._require()
+        replies = self._positive(iso.request(b"\x01\x00", timeout=timeout, settle=0.05), 0x01)
+        return any(len(reply.data) >= 2 and reply.data[:2] == b"\x41\x00"
+                   for reply in replies)
+
     # ------------------------------------------------------------------ DTCs
     def read_dtcs(self) -> list[Dtc]:
         iso = self._require()
