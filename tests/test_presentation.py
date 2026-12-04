@@ -7,7 +7,7 @@ from cardiag.i18n import Translator
 from cardiag.obd import dtc as dtc_mod
 from cardiag.obd.dtc import Dtc
 from cardiag.obd.pids import MonitorStatus
-from cardiag.presentation import (SeriesBuffer, battery_text, clear_explanation, codes_summary,
+from cardiag.presentation import (SeriesBuffer, battery_no_power, battery_text, clear_explanation, codes_summary,
                                   dtc_description, format_value, group_dtcs, mil_text,
                                   module_label, nice_ticks)
 
@@ -104,6 +104,13 @@ class FormattingTests(unittest.TestCase):
         self.assertNotEqual(mil_text(MonitorStatus(False, 0), AR), mil_text(MonitorStatus(True, 0), AR))
         self.assertEqual(battery_text(None, EN), "--")
         self.assertTrue(battery_text(12.4, EN).startswith("12.40"))
+        self.assertEqual(battery_text(0.0, EN), "0.00 V")
+
+    def test_battery_no_power(self):
+        self.assertTrue(battery_no_power(0.0))
+        self.assertTrue(battery_no_power(-0.01))
+        for volts in (None, 0.01, 12.4, float("nan"), "x"):
+            self.assertFalse(battery_no_power(volts), volts)
 
     def test_clear_explanation_mentions_everything(self):
         for tr in (EN, AR):

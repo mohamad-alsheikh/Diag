@@ -161,6 +161,12 @@ def battery_text(volts, tr: Translator) -> str:
     return f"{volts:.2f} {unit_name('V', tr)}"
 
 
+def battery_no_power(volts) -> bool:
+    """0 V (or less) at the OBD connector: the port most likely has no power,
+    so the number is not the real battery voltage."""
+    return volts is not None and is_number(volts) and volts <= 0
+
+
 # ---------------------------------------------------------------- clear codes
 def clear_explanation(tr: Translator) -> list[tuple[str, str]]:
     """Paragraphs for the clear-codes dialog as (style, text): style is

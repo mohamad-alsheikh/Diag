@@ -28,8 +28,8 @@ from ..i18n import LANGUAGES, Translator
 from ..j2534 import PYTHON_BITS, J2534Error, list_devices
 from ..j2534 import constants as J2534
 from ..obd import PIDS, PROTOCOLS, ObdClient, ObdCommunicationError, ObdError
-from ..presentation import (battery_text, clear_explanation, codes_summary, format_value,
-                            group_dtcs, is_number, mil_text, module_label, pid_name, unit_name)
+from ..presentation import (battery_no_power, battery_text, clear_explanation, codes_summary,
+                            format_value, group_dtcs, is_number, mil_text, module_label, pid_name, unit_name)
 from ..report import ReportError, SessionSnapshot, build_report, default_filename, write_pdf
 from ..settings import load_settings, save_settings
 from ..sim import SimulatedCanBus
@@ -47,6 +47,7 @@ COMMON_PIDS = [0x0C, 0x0D, 0x05, 0x04, 0x11, 0x06, 0x07, 0x08, 0x09, 0x0B,
 GRAPH_DEFAULTS = [0x0C, 0x05]          # RPM and coolant temperature, when picked
 FONT = ("Segoe UI", 10)
 FONT_BOLD = ("Segoe UI", 10, "bold")
+WARNING_RED = "#b71c1c"
 
 
 class Worker(threading.Thread):
@@ -248,6 +249,10 @@ class App:
         ttk.Label(row2, text=self.T("lang.label"), font=FONT).pack(side=e, padx=4)
         self.report_btn = ttk.Button(row2, text=self.T("bar.save_report"), command=self.save_report)
         self.report_btn.pack(side=e, padx=16)
+        # packed last: on a narrow window this note is cut short, not the controls
+        self.batt_note_var = tk.StringVar()
+        ttk.Label(row2, textvariable=self.batt_note_var, font=FONT_BOLD,
+                  foreground=WARNING_RED).pack(side=s, padx=10)
 
         # Connect button first in packing order so it always keeps its size
         self.connect_btn = ttk.Button(bar, text=self.T("bar.connect"), command=self.toggle_connect,
@@ -297,9 +302,11 @@ class App:
                 row=row, column=key_col, sticky=self.anchor, pady=3, padx=12)
             var = tk.StringVar(value="-")
             font = ("Consolas", 14, "bold") if key == "vin" else FONT
-            ttk.Label(grid, textvariable=var, font=font).grid(row=row, column=val_col,
-                                                              sticky=self.anchor, padx=12)
+            label = ttk.Label(grid, textvariable=var, font=font)
+            label.grid(row=row, column=val_col, sticky=self.anchor, padx=12)
             self.info_vars[key] = var
+            if key == "battery":
+                self.battery_value_label = label
         ttk.Label(f, text=self.T("vehicle.modules"), font=FONT_BOLD).pack(anchor=self.anchor, pady=(18, 4))
         self.ecu_tree = self._make_tree(f, [
             ("id", "vehicle.col_id", 110, "text", False),
@@ -630,6 +637,21 @@ class App:
                         for e in obd.ecus]
         return info
 
+    def _show_battery(self, volts):
+        """Battery value in the top bar and the Vehicle tab, plus a red note
+        when the interface reads 0 V (the OBD port probably has no power)."""
+        batt = battery_text(volts, self.tr)
+        self.batt_var.set(self.T("bar.battery", value=batt))
+        if battery_no_power(volts):
+            note = self.tr("battery.no_power_note")
+            self.batt_note_var.set(self.U(self.tr("battery.no_power_short")))
+            self.info_vars["battery"].set(self.U(f"{batt} - {note}"))
+            self.battery_value_label.configure(foreground=WARNING_RED)
+        else:
+            self.batt_note_var.set("")
+            self.info_vars["battery"].set(self.U(batt))
+            self.battery_value_label.configure(foreground="")
+
     def module_label(self, ecu_id: int) -> str:
         for e, name, role, _ in self.info.get("ecus", []):
             if e == ecu_id:
@@ -640,9 +662,7 @@ class App:
         self.info = info
         self.info_vars["vin"].set(info.get("vin") or self.T("vehicle.not_reported"))
         self.info_vars["protocol"].set(info.get("protocol", "-"))
-        batt = battery_text(info.get("battery"), self.tr)
-        self.info_vars["battery"].set(self.U(batt))
-        self.batt_var.set(self.T("bar.battery", value=batt))
+        self._show_battery(info.get("battery"))
         self.info_vars["mil"].set(self.U(mil_text(info.get("mil"), self.tr)))
         self.ecu_tree.delete(*self.ecu_tree.get_children())
         for ecu_id, name, role, npids in info.get("ecus", []):
@@ -666,6 +686,7 @@ class App:
         self._set_connected(False)
         self._set_status(self.tr("status.disconnected"))
         self.batt_var.set(self.T("bar.battery", value="--"))
+        self.batt_note_var.set("")
 
         def job():
             if bus:
