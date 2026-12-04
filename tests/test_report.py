@@ -4,12 +4,13 @@ import os
 import tempfile
 import unittest
 from datetime import datetime
+from unittest.mock import patch
 
 from cardiag.i18n import Translator
 from cardiag.obd.dtc import Dtc
 from cardiag.obd.pids import MonitorStatus
 from cardiag.report import SessionSnapshot, build_report, default_filename, write_pdf
-from cardiag.report.pdf import visual_line
+from cardiag.report.pdf import ReportError, find_fonts, visual_line
 
 VIN = "JTDBR32E720123456"
 NOW = datetime(2026, 12, 3, 14, 5)
@@ -25,6 +26,22 @@ def snapshot(**kw):
 
 
 class ReportModelTests(unittest.TestCase):
+    def test_zero_battery_voltage_is_included_in_report(self):
+        tr = Translator("en")
+        r = build_report(snapshot(battery=0.0), tr, include_vin=False, now=NOW)
+        self.assertIn("0.00", r.fields[1][1])
+
+    def test_zero_battery_voltage_adds_warning(self):
+        for lang in ("en", "ar"):
+            tr = Translator(lang)
+            r = build_report(snapshot(battery=0.0), tr, include_vin=False, now=NOW)
+            self.assertEqual(r.battery_warning, tr("report.battery_no_power", voltage="0.00"))
+        self.assertIn("no power", build_report(snapshot(battery=0.0), Translator("en"), False,
+                                               now=NOW).battery_warning)
+        for volts in (12.41, None):
+            r = build_report(snapshot(battery=volts), Translator("en"), False, now=NOW)
+            self.assertIsNone(r.battery_warning)
+
     def test_vin_withheld_unless_asked(self):
         for lang in ("en", "ar"):
             tr = Translator(lang)
@@ -88,6 +105,24 @@ class PdfTests(unittest.TestCase):
         text = self.write("en", include_vin=True)
         self.assertIn(VIN, text)
         self.assertIn("Cylinder 1 misfire", text)
+
+    def test_zero_battery_warning_is_drawn_in_pdf(self):
+        for lang in ("en", "ar"):
+            tr = Translator(lang)
+            path = os.path.join(self.tmp.name, f"zero_{lang}.pdf")
+            drawn = " ".join(write_pdf(build_report(snapshot(battery=0.0), tr, False, now=NOW),
+                                       path))
+            self.assertIn("OBD", drawn)          # only the warning line mentions OBD
+            self.assertIn("0.00", drawn)
+            if lang == "en":
+                self.assertIn("Warning: the interface read 0.00 V", drawn)
+
+    def test_missing_arabic_font_raises_translatable_error(self):
+        with tempfile.TemporaryDirectory() as empty:
+            with patch.dict(os.environ, {"CARDIAG_FONT_DIR": empty, "WINDIR": empty}):
+                with self.assertRaises(ReportError) as caught:
+                    find_fonts()
+        self.assertEqual(caught.exception.key, "font_unavailable")
 
 
 class VisualLineTests(unittest.TestCase):

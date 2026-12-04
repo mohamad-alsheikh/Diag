@@ -29,10 +29,13 @@ KIND_COLORS = {"Stored": (198, 40, 40), "Pending": (239, 108, 0), "Permanent": (
 GREY = (110, 110, 110)
 LINE = (190, 190, 190)
 HEADER_FILL = (235, 238, 243)
+WARNING_RED = (183, 28, 28)
 
 
 class ReportError(Exception):
-    pass
+    def __init__(self, message: str = "", key: str | None = None):
+        super().__init__(message)
+        self.key = key
 
 
 def visual_line(text: str, rtl: bool) -> str:
@@ -59,7 +62,8 @@ def find_fonts() -> tuple[str, str]:
             r, b = folder / regular, folder / bold
             if r.exists():
                 return str(r), str(b if b.exists() else r)
-    raise ReportError("No font with Arabic letters found (looked for Arial, Tahoma, Segoe UI).")
+    raise ReportError("No Arabic-capable font found (looked for Arial, Tahoma, Segoe UI).",
+                      key="font_unavailable")
 
 
 class _Pdf(FPDF):
@@ -211,6 +215,9 @@ class PdfWriter:
 
         self.heading(r.vehicle_title)
         self.key_values(r.fields)
+        if r.battery_warning:
+            pdf.ln(1)
+            self.text_line(r.battery_warning, size=10, bold=True, color=WARNING_RED)
         if r.modules:
             pdf.ln(1)
             self.text_line(r.modules_title, size=10, bold=True, color=(60, 60, 60))

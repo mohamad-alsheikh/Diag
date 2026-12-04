@@ -1,6 +1,7 @@
 """Translations, right-to-left helpers and saved settings (no window needed)."""
 
 import json
+import ast
 import os
 import re
 import string
@@ -11,6 +12,7 @@ from unittest.mock import patch
 
 from cardiag.i18n import (LRE, PDF, RLE, Translator, has_arabic, load_strings, protect_ltr_runs,
                           rtl_marks, strip_marks, wrap_text)
+from cardiag.obd.client import PROTOCOLS
 from cardiag.obd.pids import PIDS
 from cardiag.settings import load_settings, save_settings
 
@@ -67,15 +69,80 @@ class TranslationFileTests(unittest.TestCase):
         for pid in PIDS:
             self.assertIn(f"pid.{pid:02X}", self.en)
 
-    def test_no_ui_text_left_in_gui_code(self):
-        """Arabic text must live in the json files, not in the Python code."""
-        for path in (ROOT / "cardiag").rglob("*.py"):
-            if path.parent.name == "i18n":
-                continue
-            self.assertFalse(has_arabic(path.read_text(encoding="utf-8")), path.name)
+    def test_no_hardcoded_ui_text_in_gui_code(self):
+        """Catch literal UI strings in both English and Arabic, not only Arabic."""
+        ui_calls = {"Label", "Button", "Checkbutton", "Radiobutton", "showinfo",
+                    "showwarning", "showerror", "askyesno", "askokcancel"}
+
+        def dotted_name(node):
+            if isinstance(node, ast.Attribute):
+                return node.attr
+            if isinstance(node, ast.Name):
+                return node.id
+            return ""
+
+        def literals(node):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                return [node.value]
+            if isinstance(node, (ast.List, ast.Tuple)):
+                return [s for item in node.elts for s in literals(item)]
+            return []
+
+        def displayed_literals(node):
+            styles = {"intro", "normal", "heading", "item", "warning"}
+            if isinstance(node, (ast.List, ast.Tuple)):
+                values = []
+                for item in node.elts:
+                    if (isinstance(item, (ast.List, ast.Tuple)) and len(item.elts) == 2
+                            and isinstance(item.elts[0], ast.Constant)
+                            and item.elts[0].value in styles):
+                        values.extend(displayed_literals(item.elts[1]))
+                    else:
+                        values.extend(displayed_literals(item))
+                return values
+            return literals(node)
+
+        found = []
+        gui = ROOT / "cardiag" / "gui"
+        for path in gui.rglob("*.py"):
+            tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Call):
+                    continue
+                name = dotted_name(node.func)
+                if name in ui_calls or name == "configure":
+                    for kw in node.keywords:
+                        if kw.arg in ("text", "title", "message"):
+                            found.extend((path.name, node.lineno, s) for s in literals(kw.value)
+                                         if s.strip())
+                if name in ("message", "ask", "ask_yes_no") and len(node.args) > 3:
+                    for arg in node.args[2:4]:
+                        found.extend((path.name, node.lineno, s) for s in displayed_literals(arg)
+                                     if s.strip())
+                    if name == "ask" and len(node.args) > 4:
+                        buttons = node.args[4]
+                        if isinstance(buttons, (ast.List, ast.Tuple)):
+                            for pair in buttons.elts:
+                                if isinstance(pair, (ast.List, ast.Tuple)) and len(pair.elts) > 1:
+                                    found.extend((path.name, node.lineno, s)
+                                                 for s in literals(pair.elts[1]) if s.strip())
+                if name in ("_set_status", "U", "ui") and node.args:
+                    found.extend((path.name, node.lineno, s) for s in literals(node.args[0])
+                                 if s.strip())
+        self.assertEqual(found, [], "Hardcoded UI strings: %r" % (found,))
+
+    def test_protocol_choices_are_technical_identifiers(self):
+        for protocol in PROTOCOLS:
+            self.assertRegex(protocol.label, r"^CAN (11|29)-bit [0-9]+ kbit/s$")
+        self.assertEqual(self.en["bar.protocol"], "Protocol:")
+        self.assertEqual(self.ar["bar.protocol"], "البروتوكول:")
 
 
 class TranslatorTests(unittest.TestCase):
+    def test_language_names_remain_as_intended(self):
+        from cardiag.i18n import LANGUAGES
+        self.assertEqual(LANGUAGES, {"ar": "العربية", "en": "English"})
+
     def test_default_is_arabic_and_rtl(self):
         tr = Translator()
         self.assertEqual(tr.lang, "ar")

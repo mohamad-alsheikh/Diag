@@ -12,8 +12,8 @@ from datetime import datetime
 from .. import __version__
 from ..i18n import Translator
 from ..obd.pids import PIDS
-from ..presentation import (KindGroup, battery_text, format_value, group_dtcs, mil_text,
-                            pid_name, unit_name)
+from ..presentation import (KindGroup, battery_no_power, battery_text, format_value,
+                            group_dtcs, mil_text, pid_name, unit_name)
 
 
 @dataclass
@@ -52,7 +52,7 @@ class ReportData:
     footer: str
     page_label: str                         # contains {page}
     vin_included: bool
-
+    battery_warning: str | None = None      # shown in red under the vehicle fields
 
 def build_report(snapshot: SessionSnapshot, tr: Translator, include_vin: bool,
                  now: datetime | None = None) -> ReportData:
@@ -65,7 +65,8 @@ def build_report(snapshot: SessionSnapshot, tr: Translator, include_vin: bool,
     unknown = tr("report.unknown")
     fields = [
         (tr("report.vin"), vin_text),
-        (tr("report.battery"), battery_text(snapshot.battery, tr) if snapshot.battery else unknown),
+        (tr("report.battery"), battery_text(snapshot.battery, tr)
+         if snapshot.battery is not None else unknown),
         (tr("report.mil"), mil_text(snapshot.mil, tr) if snapshot.mil is not None else unknown),
         (tr("report.protocol"), snapshot.protocol or unknown),
         (tr("report.interface"), snapshot.interface or unknown),
@@ -113,6 +114,8 @@ def build_report(snapshot: SessionSnapshot, tr: Translator, include_vin: bool,
         footer=tr("report.footer", version=__version__),
         page_label=tr("report.page", page="{page}"),
         vin_included=bool(include_vin and snapshot.vin),
+        battery_warning=(tr("report.battery_no_power", voltage=f"{snapshot.battery:.2f}")
+                         if battery_no_power(snapshot.battery) else None),
     )
 
 

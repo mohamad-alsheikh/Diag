@@ -217,7 +217,7 @@ class ObdClient:
             if r.data[:1] == b"\x44":
                 result[r.ecu_id] = "OK"
             elif r.is_negative:
-                result[r.ecu_id] = NRC_TEXT.get(r.nrc, f"NRC 0x{r.nrc:02X}")
+                result[r.ecu_id] = f"NRC:{r.nrc:02X}"
         return result
 
     # ------------------------------------------------------------------ live data

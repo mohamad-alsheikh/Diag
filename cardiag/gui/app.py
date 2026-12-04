@@ -28,13 +28,16 @@ from ..i18n import LANGUAGES, Translator
 from ..j2534 import PYTHON_BITS, J2534Error, list_devices
 from ..j2534 import constants as J2534
 from ..obd import PIDS, PROTOCOLS, ObdClient, ObdCommunicationError, ObdError
-from ..presentation import (battery_text, clear_explanation, codes_summary, format_value,
-                            group_dtcs, is_number, mil_text, module_label, pid_name, unit_name)
+from ..presentation import (battery_no_power, battery_text, clear_explanation, codes_summary,
+                            format_value, group_dtcs, is_number, mil_text, module_label, pid_name, unit_name)
 from ..report import ReportError, SessionSnapshot, build_report, default_filename, write_pdf
 from ..settings import load_settings, save_settings
 from ..sim import SimulatedCanBus
 from . import dialogs
-from .validation import battery_voltage_warning, live_data_loss_check_due, parse_poll_interval
+from .validation import (battery_voltage_warning, clear_result_text,
+                         j2534_discovery_notice, live_data_loss_check_due,
+                         parse_poll_interval, report_error_message,
+                         translated_error_message)
 from .widgets import CodesView, LiveGraph
 
 log = logging.getLogger("cardiag.gui")
@@ -44,6 +47,7 @@ COMMON_PIDS = [0x0C, 0x0D, 0x05, 0x04, 0x11, 0x06, 0x07, 0x08, 0x09, 0x0B,
 GRAPH_DEFAULTS = [0x0C, 0x05]          # RPM and coolant temperature, when picked
 FONT = ("Segoe UI", 10)
 FONT_BOLD = ("Segoe UI", 10, "bold")
+WARNING_RED = "#b71c1c"
 
 
 class Worker(threading.Thread):
@@ -136,7 +140,8 @@ class App:
         logging.getLogger("cardiag").addHandler(QueueLogHandler(self))
         self.devices = list_devices()
         self._build_ui()
-        self._set_status(self.tr("status.not_connected"))
+        self._set_status(j2534_discovery_notice(len(self.devices), self.tr)
+                         or self.tr("status.not_connected"))
         log.info("Python is %d-bit. Found %d J2534 device(s).", PYTHON_BITS, len(self.devices))
         for d in self.devices:
             if not d.loadable:
@@ -244,6 +249,10 @@ class App:
         ttk.Label(row2, text=self.T("lang.label"), font=FONT).pack(side=e, padx=4)
         self.report_btn = ttk.Button(row2, text=self.T("bar.save_report"), command=self.save_report)
         self.report_btn.pack(side=e, padx=16)
+        # packed last: on a narrow window this note is cut short, not the controls
+        self.batt_note_var = tk.StringVar()
+        ttk.Label(row2, textvariable=self.batt_note_var, font=FONT_BOLD,
+                  foreground=WARNING_RED).pack(side=s, padx=10)
 
         # Connect button first in packing order so it always keeps its size
         self.connect_btn = ttk.Button(bar, text=self.T("bar.connect"), command=self.toggle_connect,
@@ -293,9 +302,11 @@ class App:
                 row=row, column=key_col, sticky=self.anchor, pady=3, padx=12)
             var = tk.StringVar(value="-")
             font = ("Consolas", 14, "bold") if key == "vin" else FONT
-            ttk.Label(grid, textvariable=var, font=font).grid(row=row, column=val_col,
-                                                              sticky=self.anchor, padx=12)
+            label = ttk.Label(grid, textvariable=var, font=font)
+            label.grid(row=row, column=val_col, sticky=self.anchor, padx=12)
             self.info_vars[key] = var
+            if key == "battery":
+                self.battery_value_label = label
         ttk.Label(f, text=self.T("vehicle.modules"), font=FONT_BOLD).pack(anchor=self.anchor, pady=(18, 4))
         self.ecu_tree = self._make_tree(f, [
             ("id", "vehicle.col_id", 110, "text", False),
@@ -473,10 +484,7 @@ class App:
         t.configure(state="disabled")
 
     def _error_text(self, e: Exception) -> str:
-        key = getattr(e, "key", None)
-        if key and self.tr.has(f"errors.{key}"):
-            return self.tr(f"errors.{key}")
-        return str(e)
+        return translated_error_message(e, self.tr)
 
     def _error(self, e: Exception):
         if self.closing:
@@ -532,6 +540,8 @@ class App:
         self.devices = list_devices()
         self.device_index = None
         self._fill_device_combo()
+        self._set_status(j2534_discovery_notice(len(self.devices), self.tr)
+                         or self.tr("status.not_connected"))
         for d in self.devices:
             if not d.loadable:
                 log.warning("%s: %s", d.name, d.problem)
@@ -553,7 +563,8 @@ class App:
         if idx < len(self.devices):
             dev = self.devices[idx]
             if not dev.loadable:
-                dialogs.message(self.root, self.tr, self.tr("dialog.error_title"), dev.problem,
+                dialogs.message(self.root, self.tr, self.tr("dialog.error_title"),
+                                self.tr("device.unusable"),
                                 icon="error")
                 return
             from ..transport.j2534_bus import J2534CanBus
@@ -626,6 +637,21 @@ class App:
                         for e in obd.ecus]
         return info
 
+    def _show_battery(self, volts):
+        """Battery value in the top bar and the Vehicle tab, plus a red note
+        when the interface reads 0 V (the OBD port probably has no power)."""
+        batt = battery_text(volts, self.tr)
+        self.batt_var.set(self.T("bar.battery", value=batt))
+        if battery_no_power(volts):
+            note = self.tr("battery.no_power_note")
+            self.batt_note_var.set(self.U(self.tr("battery.no_power_short")))
+            self.info_vars["battery"].set(self.U(f"{batt} - {note}"))
+            self.battery_value_label.configure(foreground=WARNING_RED)
+        else:
+            self.batt_note_var.set("")
+            self.info_vars["battery"].set(self.U(batt))
+            self.battery_value_label.configure(foreground="")
+
     def module_label(self, ecu_id: int) -> str:
         for e, name, role, _ in self.info.get("ecus", []):
             if e == ecu_id:
@@ -636,9 +662,7 @@ class App:
         self.info = info
         self.info_vars["vin"].set(info.get("vin") or self.T("vehicle.not_reported"))
         self.info_vars["protocol"].set(info.get("protocol", "-"))
-        batt = battery_text(info.get("battery"), self.tr)
-        self.info_vars["battery"].set(self.U(batt))
-        self.batt_var.set(self.T("bar.battery", value=batt))
+        self._show_battery(info.get("battery"))
         self.info_vars["mil"].set(self.U(mil_text(info.get("mil"), self.tr)))
         self.ecu_tree.delete(*self.ecu_tree.get_children())
         for ecu_id, name, role, npids in info.get("ecus", []):
@@ -662,6 +686,7 @@ class App:
         self._set_connected(False)
         self._set_status(self.tr("status.disconnected"))
         self.batt_var.set(self.T("bar.battery", value="--"))
+        self.batt_note_var.set("")
 
         def job():
             if bus:
@@ -769,7 +794,7 @@ class App:
                                 self.tr("clear.none_confirmed"), icon="warning")
             else:
                 lines = [self.tr("clear.result_line", module=self.module_label(e),
-                                 result=self.tr("clear.result_ok") if r == "OK" else r)
+                                 result=clear_result_text(r, self.tr))
                          for e, r in result.items()]
                 dialogs.message(self.root, self.tr, self.tr("clear.result_title"),
                                 [("normal", ln) for ln in lines])
@@ -1024,10 +1049,12 @@ class App:
             report = build_report(self._snapshot(), self.tr, include_vin)
             write_pdf(report, path)
         except (ReportError, OSError) as e:
+            log.exception("Failed to save PDF report")
             self.report_busy = False
-            self._set_status(self.tr("report.failed", detail=str(e)))
+            message = report_error_message(e, self.tr)
+            self._set_status(message)
             dialogs.message(self.root, self.tr, self.tr("report.save_title"),
-                            self.tr("report.failed", detail=str(e)), icon="error")
+                            message, icon="error")
             return
         self.report_busy = False
         self._set_status(self.tr("status.report_saved", path=path))
