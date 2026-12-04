@@ -25,11 +25,17 @@ from tkinter.scrolledtext import ScrolledText
 from .. import __version__
 from ..applog import LOG_DIR, setup_logging
 from ..i18n import LANGUAGES, Translator
+from ..diag import (MODULE_KINDS, NOT_SCANNED, BrandDataError, ModuleResult, clear_module,
+                    load_brand)
+from ..diag import scan_modules as run_module_scan
+from ..diag.scan import scan_module
 from ..j2534 import PYTHON_BITS, J2534Error, list_devices
 from ..j2534 import constants as J2534
 from ..obd import PIDS, PROTOCOLS, ObdClient, ObdCommunicationError, ObdError
-from ..presentation import (battery_no_power, battery_text, clear_explanation, codes_summary,
-                            format_value, group_dtcs, is_number, mil_text, module_label, pid_name, unit_name)
+from ..presentation import (MODULE_HELP, battery_no_power, battery_text, clear_explanation,
+                            codes_summary, format_value, group_dtcs, is_number, mil_text,
+                            module_display_label, module_dtcs, module_label, module_row,
+                            module_status_text, module_summary, pid_name, unit_name)
 from ..report import ReportError, SessionSnapshot, build_report, default_filename, write_pdf
 from ..settings import load_settings, save_settings
 from ..sim import SimulatedCanBus
@@ -38,7 +44,9 @@ from .validation import (battery_voltage_warning, clear_result_text,
                          j2534_discovery_notice, live_data_loss_check_due,
                          parse_poll_interval, report_error_message,
                          translated_error_message)
-from .widgets import CodesView, LiveGraph
+from .widgets import MUTED, CodesView, LiveGraph
+
+BRAND = "toyota"     # the only brand with module data so far
 
 log = logging.getLogger("cardiag.gui")
 
@@ -132,6 +140,17 @@ class App:
         self.graph_keys: list[int | None] = [None, None]
         self.log_lines: deque[str] = deque(maxlen=1500)
         self.status_text = ""
+
+        # module scan (UDS / KWP on CAN)
+        self.module_results: list[ModuleResult] | None = None
+        self.scan_running = False
+        self.scan_stop = threading.Event()
+        self.selected_module_uid: int | None = None
+        try:
+            self.brand = load_brand(BRAND)
+        except BrandDataError as e:
+            log.error("Brand data could not be loaded: %s", e)
+            self.brand = None
 
         root.minsize(980, 620)
         if not root.winfo_viewable():
@@ -282,10 +301,12 @@ class App:
         self.nb = nb
         self.vehicle_tab = self._build_vehicle_tab(nb)
         self.codes_tab = self._build_codes_tab(nb)
+        self.modules_tab = self._build_modules_tab(nb)
         self.live_tab = self._build_live_tab(nb)
         self.log_tab = self._build_log_tab(nb)
         tabs = [(self.vehicle_tab, "tab.vehicle"), (self.codes_tab, "tab.codes"),
-                (self.live_tab, "tab.live"), (self.log_tab, "tab.log")]
+                (self.modules_tab, "tab.modules"), (self.live_tab, "tab.live"),
+                (self.log_tab, "tab.log")]
         # In Arabic the tabs sit on the right, first tab right-most
         for frame, key in (reversed(tabs) if self.rtl else tabs):
             nb.add(frame, text=f"  {self.T(key)}  ")
@@ -332,6 +353,48 @@ class App:
         ttk.Label(top, textvariable=self.codes_summary, font=FONT_BOLD).pack(side=self.start, padx=12)
         self.codes_view = CodesView(f, self.tr)
         self.codes_view.pack(fill="both", expand=True, pady=(8, 0))
+        return f
+
+    def _build_modules_tab(self, nb):
+        f = ttk.Frame(nb, padding=8)
+        top = ttk.Frame(f)
+        top.pack(fill="x")
+        self.scan_btn = ttk.Button(top, text=self.T("modules.scan"), command=self.scan_modules,
+                                   style="Accent.TButton", width=16)
+        self.scan_btn.pack(side=self.start)
+        self.module_clear_btn = ttk.Button(top, text=self.T("modules.clear"),
+                                           command=self.clear_module_codes)
+        self.module_clear_btn.pack(side=self.start, padx=6)
+        self.modules_summary = tk.StringVar(value="")
+        ttk.Label(top, textvariable=self.modules_summary, font=FONT_BOLD).pack(side=self.start, padx=12)
+        brand_name = self.brand.name(self.tr.lang) if self.brand else "-"
+        ttk.Label(top, text=self.T("modules.brand", brand=brand_name), font=FONT).pack(side=self.end)
+        for key in ("modules.intro", "modules.legend"):
+            ttk.Label(f, text=self.U(self.tr(key), 105), font=("Segoe UI", 9), foreground=MUTED,
+                      justify="right" if self.rtl else "left").pack(anchor=self.anchor, pady=(4, 0))
+
+        # module list on top, the selected module's details and codes below
+        # (full width, so long descriptions are not cut off)
+        pw = ttk.Panedwindow(f, orient="vertical")
+        pw.pack(fill="both", expand=True, pady=(6, 0))
+        left = ttk.Frame(pw)
+        self.module_tree = self._make_tree(left, [
+            ("name", "modules.col_name", 300, "text", True),
+            ("address", "modules.col_address", 120, "text", False),
+            ("protocol", "modules.col_protocol", 120, "text", False),
+            ("status", "modules.col_status", 260, "text", True),
+            ("codes", "modules.col_codes", 70, "num", False),
+            ("data", "modules.col_data", 110, "text", False)], height=7)
+        self.module_tree.tag_configure("silent", foreground=MUTED)
+        self.module_tree.tag_configure("error", foreground=WARNING_RED)
+        self.module_tree.tag_configure("unverified", background="#fff8e1")
+        self.module_tree.pack(fill="both", expand=True)
+        self.module_tree.bind("<<TreeviewSelect>>", lambda e: self._show_module_details())
+        ttk.Button(left, text=self.T("modules.show_all"),
+                   command=self._show_all_modules).pack(anchor=self.anchor, pady=(6, 0))
+        self.module_codes_view = CodesView(pw, self.tr)
+        pw.add(left, weight=0)
+        pw.add(self.module_codes_view, weight=1)
         return f
 
     def _build_live_tab(self, nb):
@@ -424,6 +487,7 @@ class App:
         if self.iface_label:
             self.info_vars["interface"].set(self._iface_text())
         self._show_codes_view()
+        self._show_modules()
         self._fill_pid_list()
         if self.live_pids:
             self._prepare_live_table(self.live_pids)
@@ -508,8 +572,14 @@ class App:
         for b in (self.read_codes_btn, self.live_start_btn, self.live_stop_btn,
                   self.refresh_info_btn):
             b.configure(state=state)
-        self.clear_codes_btn.configure(state=("disabled" if not connected or self.clear_pending
-                                              else "normal"))
+        busy = self.clear_pending or self.scan_running
+        self.clear_codes_btn.configure(state="disabled" if not connected or busy else "normal")
+        self.scan_btn.configure(state="normal" if connected and self.brand and not busy
+                                else "disabled")
+        selected = self._selected_module_result()
+        self.module_clear_btn.configure(
+            state="normal" if connected and not busy and selected and selected.answered
+            else "disabled")
         self.connect_btn.configure(text=self.T("bar.disconnect") if connected else self.T("bar.connect"),
                                    state="disabled" if self.connecting or self.closing else "normal")
         combo_state = "disabled" if connected or self.connecting else "readonly"
@@ -601,6 +671,8 @@ class App:
             self.bus, self.obd, opt, info = res
             self.iface_label, self.iface_is_sim = iface, is_sim
             self.dtcs = None
+            self.module_results, self.selected_module_uid = None, None
+            self._show_modules()
             self.live_values, self.live_pids, self.live_selection = {}, [], None
             self._set_connected(True)
             self._show_info(info)
@@ -681,6 +753,7 @@ class App:
 
     def disconnect(self, then=None):
         self.stop_live()
+        self.scan_stop.set()
         self.clear_pending = False
         bus, self.bus, self.obd = self.bus, None, None
         self._set_connected(False)
@@ -756,8 +829,10 @@ class App:
             return
         self.codes_view.show_groups(group_dtcs(self.dtcs, self.tr, self.module_label))
 
-    def clear_codes(self):
-        if not self.obd or self.clear_pending:
+    def clear_codes(self, confirm=None):
+        """Battery check, then 'confirm(obd)' (default: the OBD2 clear dialog).
+        The module clear uses the same battery check with its own dialog."""
+        if not self.obd or self.clear_pending or self.scan_running:
             return
         self.stop_live()
         self.clear_pending = True
@@ -774,7 +849,7 @@ class App:
                                                   warning, icon="warning", default=False):
                 self._finish_clear(self.tr("status.clear_cancelled_battery"))
                 return
-            self._confirm_clear_codes(obd)
+            (confirm or self._confirm_clear_codes)(obd)
 
         self.worker.submit(obd.battery_voltage, voltage_read, self._clear_failed)
 
@@ -811,6 +886,184 @@ class App:
             self._set_connected(True)
         if status:
             self._set_status(status)
+
+    # ================================================================== modules (UDS / KWP)
+    def scan_modules(self):
+        if not self.obd or not self.brand or self.scan_running or self.clear_pending:
+            return
+        self.stop_live()
+        self.scan_running = True
+        self.scan_stop.clear()
+        self._set_connected(True)
+        bus, brand, stop = self.bus, self.brand, self.scan_stop
+
+        def progress(i, total, module):            # worker thread: no Tk here
+            self.ui_queue.put((self._scan_progress, (i, total, module)))
+
+        def ok(results):
+            self.scan_running = False
+            if self.bus is not bus or self.closing:
+                return
+            self.module_results = results
+            self._show_modules()
+            self._set_connected(True)
+            if any(r.status == NOT_SCANNED for r in results):
+                self._set_status(self.tr("status.scan_stopped"))
+            else:
+                self._set_status(self.tr("status.scan_done", total=len(results),
+                                         found=sum(1 for r in results if r.answered)))
+            self.nb.select(self.modules_tab)
+
+        def err(e):
+            self.scan_running = False
+            self._set_connected(self.obd is not None)
+            self._error(e)
+
+        self.worker.submit(lambda: run_module_scan(bus, brand, stop, progress), ok, err)
+
+    def _scan_progress(self, args):
+        i, total, module = args
+        if self.scan_running:
+            self._set_status(self.tr("status.scanning", module=module.name(self.tr.lang),
+                                     n=i + 1, total=total))
+
+    def _module_results_or_plan(self) -> list[ModuleResult]:
+        """The scan results, or every known module as 'not scanned' yet."""
+        if self.module_results is not None:
+            return self.module_results
+        return [ModuleResult(m, NOT_SCANNED) for m in (self.brand.modules if self.brand else ())]
+
+    def _selected_module_result(self) -> ModuleResult | None:
+        if self.module_results is None or not hasattr(self, "module_tree"):
+            return None
+        sel = self.module_tree.selection()
+        if not sel:
+            return None
+        uid = int(sel[0])
+        return next((r for r in self.module_results if r.module.uid == uid), None)
+
+    def module_code_label(self, uid: int) -> str:
+        module = self.brand.module_by_uid(uid) if self.brand else None
+        return module_display_label(module, self.tr) if module else f"[{uid:X}]"
+
+    def _show_modules(self):
+        tree = self.module_tree
+        tree.delete(*tree.get_children())
+        results = self._module_results_or_plan()
+        for i, r in enumerate(results):
+            tags = []
+            if not r.module.verified:
+                tags.append("unverified")
+            if r.status in ("no_answer", "not_scanned"):
+                tags.append("silent")
+            elif r.status == "error":
+                tags.append("error")
+            tree.insert("", "end", iid=str(r.module.uid), values=self._row(*module_row(r, self.tr)),
+                        tags=tags)
+        self.modules_summary.set(self.U(module_summary(results, self.tr))
+                                 if self.module_results is not None else "")
+        uid = self.selected_module_uid
+        if uid is not None and tree.exists(str(uid)):
+            tree.selection_set(str(uid))        # triggers _show_module_details
+        else:
+            self._show_all_modules()
+
+    def _show_all_modules(self):
+        self.selected_module_uid = None
+        if self.module_tree.selection():
+            self.module_tree.selection_remove(*self.module_tree.selection())
+        view = self.module_codes_view
+        if self.module_results is None:
+            view.show_message(self.tr("modules.not_scanned_yet"))
+        else:
+            dtcs = module_dtcs(self.module_results)
+            intro = [("title", self.tr("modules.all_codes"))]
+            if not dtcs:
+                view.show_message(self.tr("modules.none_found"), intro)
+            else:
+                view.show_groups(self._module_groups(dtcs), intro)
+        self._set_connected(self.obd is not None)
+
+    def _module_groups(self, dtcs):
+        return group_dtcs(dtcs, self.tr, self.module_code_label, kinds=MODULE_KINDS,
+                          help_prefix=MODULE_HELP, title_prefix="modules.group_title.")
+
+    def _show_module_details(self):
+        result = self._selected_module_result()
+        if result is None:
+            if self.module_results is None and self.module_tree.selection():
+                self.module_tree.selection_remove(*self.module_tree.selection())
+            self._set_connected(self.obd is not None)
+            return
+        self.selected_module_uid = result.module.uid
+        m, tr = result.module, self.tr
+        intro = [("title", module_display_label(m, tr)),
+                 ("text", f"{module_status_text(result, tr)}"
+                          + (f" - {tr(f'modules.protocol.{result.protocol}')}"
+                             if result.protocol else ""))]
+        if result.answered:
+            intro.append(("title", tr("modules.ident_title")))
+            if result.ident:
+                intro += [("text", f"{d.name(tr.lang)}: {value}") for d, value in result.ident]
+            else:
+                intro.append(("muted", tr("modules.no_ident")))
+        intro.append(("muted", tr("modules.source", source=m.source)))
+        if m.notes:
+            intro.append(("muted", m.notes))
+        view = self.module_codes_view
+        if not result.answered:
+            view.show_message(tr("modules.not_found_detail") if result.status == "no_answer"
+                              else tr("modules.not_scanned_yet"), intro)
+        elif not result.dtcs:
+            view.show_message(tr("modules.no_codes"), intro)
+        else:
+            view.show_groups(self._module_groups(result.dtcs), intro)
+        self._set_connected(self.obd is not None)
+
+    def clear_module_codes(self):
+        result = self._selected_module_result()
+        if not self.obd or result is None or not result.answered:
+            return
+        self.clear_codes(confirm=lambda obd: self._confirm_clear_module(obd, result))
+
+    def _confirm_clear_module(self, obd: ObdClient, result: ModuleResult):
+        tr, module = self.tr, result.module
+        engine = module.role == "engine"
+        body = [("intro", tr("clear.module_intro", module=module_display_label(module, tr))),
+                ("heading", tr("clear.erased_title")),
+                ("item", tr("clear.module_erased"))]
+        if engine:
+            body.append(("item", tr("clear.erased_readiness")))
+        body += [("item", tr("clear.module_lights")),
+                 ("heading", tr("clear.stays_title")),
+                 ("item", tr("clear.module_others"))]
+        if engine:
+            body.append(("item", tr("clear.stays_permanent")))
+        body.append(("warning", tr("clear.conditions")))
+        choice = dialogs.ask(self.root, tr, tr("clear.module_title"), body,
+                             [("clear", tr("clear.confirm")), ("cancel", tr("dialog.cancel"))],
+                             icon="warning", default="cancel", cancel="cancel", width=78)
+        if choice != "clear" or self.obd is not obd:
+            self._finish_clear(tr("status.clear_cancelled"))
+            return
+        self._set_status(tr("status.clearing"))
+        bus, brand = self.bus, self.brand
+
+        def job():
+            outcome = clear_module(bus, result, confirmed=True)
+            return outcome, scan_module(bus, module, brand.data_ids)   # read again
+
+        def ok(res):
+            outcome, fresh = res
+            self._finish_clear()
+            if self.module_results is not None:
+                self.module_results = [fresh if r.module.uid == module.uid else r
+                                       for r in self.module_results]
+            self._show_modules()
+            line = tr("clear.result_line", module=module_display_label(module, tr),
+                      result=clear_result_text(outcome, tr))
+            dialogs.message(self.root, tr, tr("clear.result_title"), [("normal", line)])
+        self.worker.submit(job, ok, self._clear_failed)
 
     # ================================================================== live data
     def _supported_live_pids(self) -> list[int]:
@@ -979,7 +1232,8 @@ class App:
     def save_report(self):
         if self.report_busy:
             return
-        if not self.info and self.dtcs is None and not self.live_values:
+        if (not self.info and self.dtcs is None and not self.live_values
+                and self.module_results is None):
             dialogs.message(self.root, self.tr, self.tr("report.save_title"),
                             self.tr("report.no_data"))
             return
@@ -1042,7 +1296,8 @@ class App:
             protocol=self.info.get("protocol"),
             interface=self.tr("device.simulator") if self.iface_is_sim else self.iface_label,
             mil=self.info.get("mil"), module_labels=labels, dtcs=self.dtcs,
-            live=values, live_time=self.live_time)
+            live=values, live_time=self.live_time,
+            brand=self.brand, modules=self.module_results)
 
     def _write_report(self, path: str, include_vin: bool):
         try:

@@ -10,6 +10,7 @@ import math
 from collections import deque
 from dataclasses import dataclass, field
 
+from .diag import ERROR, OK
 from .i18n import Translator
 from .obd import dtc as dtc_mod
 from .obd.pids import PIDS, MonitorStatus
@@ -69,16 +70,19 @@ def dtc_description(code: str, tr: Translator) -> tuple[str, str]:
     return tr("codes.desc_unknown"), status
 
 
-def group_dtcs(dtcs, tr: Translator, label_for) -> list[KindGroup]:
+def group_dtcs(dtcs, tr: Translator, label_for, kinds=KIND_ORDER,
+               help_prefix: str = "codes.group_help.",
+               title_prefix: str = "codes.group_title.") -> list[KindGroup]:
     """Group codes by type (stored, pending, permanent), then by module.
 
     'label_for(ecu_id)' returns the module's display name. Every type is
     returned, even when empty, so the screen always shows all three.
     Duplicate codes (same code, type and module) are shown once.
+    Module-scan codes use kinds=MODULE_KINDS (stored, pending, history).
     """
     groups = []
-    for kind in KIND_ORDER:
-        g = KindGroup(kind, "", tr(f"codes.group_help.{kind}"))
+    for kind in kinds:
+        g = KindGroup(kind, "", tr(help_prefix + kind))
         modules: dict[int, ModuleGroup] = {}
         seen = set()
         for d in dtcs:
@@ -93,7 +97,7 @@ def group_dtcs(dtcs, tr: Translator, label_for) -> list[KindGroup]:
         g.modules = [modules[k] for k in sorted(modules)]
         for m in g.modules:
             m.codes.sort(key=lambda r: r.code)
-        g.title = tr(f"codes.group_title.{kind}", count=g.count)
+        g.title = tr(title_prefix + kind, count=g.count)
         groups.append(g)
     return groups
 
@@ -104,6 +108,49 @@ def codes_summary(dtcs, tr: Translator) -> str:
     counts = {k: len({(d.code, d.ecu_id) for d in dtcs if d.kind == k}) for k in KIND_ORDER}
     return tr("codes.summary", stored=counts["Stored"], pending=counts["Pending"],
               permanent=counts["Permanent"])
+
+
+# ---------------------------------------------------------------- module scan
+MODULE_HELP = "modules.group_help."
+
+
+def module_display_label(module, tr: Translator) -> str:
+    """'ABS / VSC (skid control) [7B0/7B8] (unverified)'."""
+    label = f"{module.name(tr.lang)} [{module.address_text}]"
+    return label if module.verified else f"{label} {tr('modules.unverified_tag')}"
+
+
+def module_status_text(result, tr: Translator) -> str:
+    if result.status == OK:
+        return tr("modules.status.ok")
+    if result.status == ERROR:
+        key = f"errors.{result.error_key}"
+        detail = tr(key) if result.error_key and tr.has(key) else tr("errors.module_error")
+        return f"{tr('modules.status.error')}: {detail}"
+    return tr(f"modules.status.{result.status}")
+
+
+def module_protocol_text(result, tr: Translator) -> str:
+    return tr(f"modules.protocol.{result.protocol}") if result.protocol else "-"
+
+
+def module_row(result, tr: Translator) -> tuple[str, str, str, str, str, str]:
+    """(name, address, protocol, status, codes, data) for the module list."""
+    m = result.module
+    codes = str(len(result.dtcs)) if result.answered else "-"
+    data = tr("modules.verified") if m.verified else tr("modules.unverified")
+    return (m.name(tr.lang), m.address_text, module_protocol_text(result, tr),
+            module_status_text(result, tr), codes, data)
+
+
+def module_summary(results, tr: Translator) -> str:
+    found = sum(1 for r in results if r.answered)
+    codes = sum(len(r.dtcs) for r in results)
+    return tr("modules.summary", found=found, total=len(results), codes=codes)
+
+
+def module_dtcs(results) -> list:
+    return [d for r in results for d in r.dtcs]
 
 
 # ---------------------------------------------------------------- values

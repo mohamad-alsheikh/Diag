@@ -31,6 +31,7 @@ class J2534CanBus(CanBus):
             self.version = {}
             log.warning("ReadVersion failed: %s", e)
         self.channel = None
+        self.filters: list[RxFilter] = []
         self._rx = deque()
 
     def battery_voltage(self) -> float | None:
@@ -40,17 +41,31 @@ class J2534CanBus(CanBus):
             log.warning("Battery voltage read failed: %s", e)
             return None
 
+    def _start_filter(self, f: RxFilter, flags: int):
+        self.channel.start_filter(
+            C.PASS_FILTER,
+            f.mask.to_bytes(4, "big"),
+            f.pattern.to_bytes(4, "big"),
+            tx_flags=flags,
+        )
+        self.filters.append(f)
+
+    def _add_filters(self, filters):
+        flags = C.CAN_29BIT_ID if self.extended else 0
+        for f in filters:
+            covered = any((f.pattern & old.mask) == (old.pattern & old.mask)
+                          and (f.mask & old.mask) == old.mask for old in self.filters)
+            if not covered:
+                # J2534 allows at least 10 filters per channel
+                self._start_filter(f, flags)
+
     def _open(self, bitrate, extended, filters):
         flags = C.CAN_29BIT_ID if extended else 0
         self.channel = self.device.connect(C.CAN, flags, bitrate)
+        self.filters: list[RxFilter] = []
         try:
             for f in filters:
-                self.channel.start_filter(
-                    C.PASS_FILTER,
-                    f.mask.to_bytes(4, "big"),
-                    f.pattern.to_bytes(4, "big"),
-                    tx_flags=flags,
-                )
+                self._start_filter(f, flags)
             self.channel.clear_rx()
         except Exception:
             self.channel.disconnect()

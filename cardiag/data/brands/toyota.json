@@ -1,0 +1,116 @@
+{
+  "_about": "Toyota / Lexus module data for the module scan (CAN, roughly 2010 and newer). Every entry records where it comes from ('source') and whether it has been confirmed on a real car with this program ('verified'). Unverified entries are shown as unverified in the window and the PDF report. Correct and extend this file as real cars are tested.",
+  "key": "toyota",
+  "name": {"en": "Toyota / Lexus", "ar": "تويوتا / لكزس"},
+  "bus": {
+    "bitrate": 500000,
+    "id_bits": 11,
+    "source": "ISO 15765-4: Toyota and Lexus cars with CAN diagnostics use 500 kbit/s with 11-bit IDs on the OBD connector",
+    "verified": false
+  },
+  "modules": [
+    {
+      "key": "engine",
+      "role": "engine",
+      "name": {"en": "Engine (ECM)", "ar": "المحرك (ECM)"},
+      "request_id": "7E0",
+      "response_id": "7E8",
+      "protocol": "auto",
+      "source": "ISO 15765-4 legislated OBD-II physical address of ECU #1 (engine on Toyota)",
+      "verified": true,
+      "notes": "Address is the legislated OBD one. Whether this module answers UDS or KWP-style requests depends on the model year."
+    },
+    {
+      "key": "transmission",
+      "role": "transmission",
+      "name": {"en": "Transmission (ECT)", "ar": "ناقل الحركة (ECT)"},
+      "request_id": "7E1",
+      "response_id": "7E9",
+      "protocol": "auto",
+      "source": "ISO 15765-4 OBD-II physical address of ECU #2; used by separate Toyota transmission ECUs according to community reports",
+      "verified": false,
+      "notes": "On many Toyota models the transmission control is inside the engine ECU, so nothing answers here."
+    },
+    {
+      "key": "abs",
+      "role": "abs",
+      "name": {"en": "ABS / VSC (skid control)", "ar": "المكابح ABS / التحكم بالثبات VSC"},
+      "request_id": "7B0",
+      "response_id": "7B8",
+      "protocol": "auto",
+      "source": "Community-published Toyota diagnostic address lists (for example the open-source openpilot firmware-query tables)",
+      "verified": false
+    },
+    {
+      "key": "airbag",
+      "role": "airbag",
+      "name": {"en": "Airbag (SRS)", "ar": "الوسائد الهوائية (SRS)"},
+      "request_id": "780",
+      "response_id": "788",
+      "protocol": "auto",
+      "source": "Community-published Toyota diagnostic address lists (for example the open-source openpilot firmware-query tables)",
+      "verified": false
+    },
+    {
+      "key": "body",
+      "role": "body",
+      "name": {"en": "Main body ECU", "ar": "وحدة الهيكل الرئيسية (Main Body)"},
+      "request_id": "750",
+      "response_id": "758",
+      "ext_address": "40",
+      "reply_ext_address": "40",
+      "protocol": "auto",
+      "source": "Community reports of Toyota Techstream traffic: body modules share 750/758 with ISO-TP extended addressing; 40 = main body",
+      "verified": false,
+      "notes": "Extended addressing. The reply address byte (40) is an assumption to confirm on a real car."
+    },
+    {
+      "key": "cluster",
+      "role": "cluster",
+      "name": {"en": "Instrument cluster (combination meter)", "ar": "عدّاد لوحة القيادة"},
+      "request_id": "7C0",
+      "response_id": "7C8",
+      "protocol": "auto",
+      "source": "Community-published Toyota diagnostic address lists (for example the open-source openpilot firmware-query tables)",
+      "verified": false
+    }
+  ],
+  "data_ids": [
+    {
+      "key": "vin",
+      "service": "22",
+      "id": "F190",
+      "name": {"en": "VIN stored in the module", "ar": "رقم الهيكل المخزّن في الوحدة"},
+      "format": "ascii",
+      "source": "ISO 14229-1 Annex C standard identifier F190 (VIN); support on Toyota modules not confirmed",
+      "verified": false
+    },
+    {
+      "key": "part_number",
+      "service": "22",
+      "id": "F187",
+      "name": {"en": "Spare part number", "ar": "رقم قطعة الغيار"},
+      "format": "ascii",
+      "source": "ISO 14229-1 Annex C standard identifier F187 (manufacturer spare part number); support on Toyota modules not confirmed",
+      "verified": false
+    },
+    {
+      "key": "software_version",
+      "service": "22",
+      "id": "F195",
+      "name": {"en": "Software version", "ar": "إصدار البرنامج"},
+      "format": "ascii",
+      "source": "ISO 14229-1 Annex C standard identifier F195 (supplier software version); support on Toyota modules not confirmed",
+      "verified": false
+    },
+    {
+      "key": "vin_kwp",
+      "service": "1A",
+      "id": "90",
+      "name": {"en": "VIN stored in the module", "ar": "رقم الهيكل المخزّن في الوحدة"},
+      "format": "ascii",
+      "source": "KWP2000 ReadEcuIdentification option 90 (VIN) as used by common KWP2000 implementations; not confirmed on Toyota",
+      "verified": false
+    }
+  ]
+}

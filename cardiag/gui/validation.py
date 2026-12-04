@@ -78,6 +78,8 @@ def clear_result_text(result: str, tr: Translator) -> str:
     """Translate the stable `NRC:XX` result token returned by clear_dtcs()."""
     if result == "OK":
         return tr("clear.result_ok")
+    if result == "NO_ANSWER":
+        return tr("clear.no_answer")
     if result.startswith("NRC:"):
         try:
             code = int(result[4:], 16)

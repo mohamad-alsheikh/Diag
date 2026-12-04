@@ -25,7 +25,8 @@ from .model import ReportData
 FONT_CANDIDATES = [("arial.ttf", "arialbd.ttf"), ("tahoma.ttf", "tahomabd.ttf"),
                    ("segoeui.ttf", "segoeuib.ttf")]
 
-KIND_COLORS = {"Stored": (198, 40, 40), "Pending": (239, 108, 0), "Permanent": (106, 27, 154)}
+KIND_COLORS = {"Stored": (198, 40, 40), "Pending": (239, 108, 0), "Permanent": (106, 27, 154),
+               "History": (69, 90, 100)}
 GREY = (110, 110, 110)
 LINE = (190, 190, 190)
 HEADER_FILL = (235, 238, 243)
@@ -227,7 +228,19 @@ class PdfWriter:
         self.heading(r.codes_title)
         if r.codes_note:
             self.text_line(r.codes_note, size=10, color=GREY)
-        for g in r.code_groups:
+        self.code_groups(r.code_groups, [20, 48, pdf.epw - 68])
+
+        self.modules_section()
+
+        self.heading(r.live_title)
+        if r.live_note:
+            self.text_line(r.live_note, size=9.5, color=GREY)
+        if r.live_rows:
+            self.table(r.live_headers, r.live_rows, [pdf.epw - 70, 40, 30])
+
+    def code_groups(self, groups, widths):
+        r, pdf = self.r, self.pdf
+        for g in groups:
             pdf.ln(1)
             self.text_line(g.title, size=11.5, bold=True, color=KIND_COLORS.get(g.kind, (0, 0, 0)))
             self.text_line(g.help, size=9, color=GREY)
@@ -237,14 +250,26 @@ class PdfWriter:
                     rows.append((c.code, m.label, c.description))
                     desc_color = (0, 0, 0) if c.status == "known" else GREY
                     colors.append([KIND_COLORS.get(g.kind, (0, 0, 0)), (0, 0, 0), desc_color])
-            self.table(r.code_headers, rows, [20, 48, pdf.epw - 68], colors)
+            self.table(r.code_headers, rows, widths, colors)
             pdf.ln(2)
 
-        self.heading(r.live_title)
-        if r.live_note:
-            self.text_line(r.live_note, size=9.5, color=GREY)
-        if r.live_rows:
-            self.table(r.live_headers, r.live_rows, [pdf.epw - 70, 40, 30])
+    def modules_section(self):
+        r, pdf = self.r, self.pdf
+        self.heading(r.scan_title)
+        if r.scan_note:
+            self.text_line(r.scan_note, size=10, color=GREY)
+            return
+        self.text_line(r.scan_legend, size=9, color=GREY)
+        pdf.ln(1)
+        colors = [[(0, 0, 0)] * 6 if answered else [GREY] * 6
+                  for answered in r.module_rows_answered]
+        self.table(r.module_headers, r.module_rows, [48, 30, 26, pdf.epw - 142, 14, 24], colors,
+                   size=9)
+        pdf.ln(2)
+        self.text_line(r.module_codes_title, size=11.5, bold=True, color=(20, 40, 80))
+        if r.module_codes_note:
+            self.text_line(r.module_codes_note, size=10, color=GREY)
+        self.code_groups(r.module_code_groups, [24, 56, pdf.epw - 80])
 
     def save(self, path: str) -> list[str]:
         self.build()

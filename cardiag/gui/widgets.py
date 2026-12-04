@@ -13,8 +13,10 @@ from ..i18n import Translator
 from ..obd import dtc as dtc_mod
 from ..presentation import KindGroup, SeriesBuffer, format_value, nice_ticks
 
-KIND_COLORS = {"Stored": "#c62828", "Pending": "#ef6c00", "Permanent": "#6a1b9a"}
-KIND_BG = {"Stored": "#fdecea", "Pending": "#fff3e0", "Permanent": "#f3e5f5"}
+KIND_COLORS = {"Stored": "#c62828", "Pending": "#ef6c00", "Permanent": "#6a1b9a",
+               "History": "#455a64"}
+KIND_BG = {"Stored": "#fdecea", "Pending": "#fff3e0", "Permanent": "#f3e5f5",
+           "History": "#eceff1"}
 MUTED = "#6b6b6b"
 
 
@@ -63,13 +65,23 @@ class CodesView(ScrollableFrame):
         kw.setdefault("justify", "right" if self.rtl else "left")
         return tk.Label(parent, text=self.tr.ui(text, width), anchor=self.anchor, **kw)
 
-    def show_message(self, text: str):
-        self.clear()
-        self._label(self.inner, text, font=("Segoe UI", 11), foreground=MUTED).pack(
+    def show_message(self, text: str, intro: list[tuple[str, str]] | None = None):
+        self.show_groups([], intro)
+        self._label(self.inner, text, width=110, font=("Segoe UI", 11), foreground=MUTED).pack(
             anchor=self.anchor, padx=16, pady=16)
 
-    def show_groups(self, groups: list[KindGroup]):
+    def show_groups(self, groups: list[KindGroup], intro: list[tuple[str, str]] | None = None):
+        """'intro': optional (style, text) lines shown above the groups;
+        style is 'title', 'text' or 'muted'."""
         self.clear()
+        fonts = {"title": ("Segoe UI", 12, "bold"), "text": ("Segoe UI", 10),
+                 "muted": ("Segoe UI", 9)}
+        for style, text in intro or []:
+            self._label(self.inner, text, width=110, font=fonts.get(style, fonts["text"]),
+                        foreground=MUTED if style == "muted" else "#000000").pack(
+                anchor=self.anchor, padx=12, pady=(8 if style == "title" else 1, 0))
+        # module codes can carry a failure type (C0200-1C): widen the code column
+        code_width = max([7] + [len(r.code) + 1 for g in groups for m in g.modules for r in m.codes])
         for g in groups:
             color = KIND_COLORS.get(g.kind, "#000000")
             box = tk.Frame(self.inner, background="#ffffff")
@@ -94,7 +106,7 @@ class CodesView(ScrollableFrame):
                     line = tk.Frame(box, background="#ffffff")
                     line.pack(fill="x", padx=(28, 8) if not self.rtl else (8, 28), pady=1)
                     tk.Label(line, text=row.code, font=("Consolas", 11, "bold"), foreground=color,
-                             background="#ffffff", width=7, anchor=self.anchor).pack(
+                             background="#ffffff", width=code_width, anchor=self.anchor).pack(
                         side=self.start, anchor="n")
                     known = row.status == dtc_mod.KNOWN
                     self._label(line, row.description, width=self.DESC_WIDTH,
