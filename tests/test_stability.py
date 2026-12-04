@@ -3,9 +3,15 @@ from unittest.mock import Mock, patch
 
 from cardiag.gui.validation import (
     battery_voltage_warning,
+    clear_result_text,
+    j2534_discovery_notice,
     live_data_loss_check_due,
     parse_poll_interval,
+    report_error_message,
+    translated_error_message,
 )
+from cardiag.i18n import Translator
+from cardiag.report.pdf import ReportError
 from cardiag.transport.j2534_bus import J2534CanBus
 
 
@@ -28,6 +34,45 @@ class BatteryWarningTests(unittest.TestCase):
     def test_does_not_warn_at_or_above_threshold(self):
         self.assertIsNone(battery_voltage_warning(12.0))
         self.assertIsNone(battery_voltage_warning(12.6))
+
+    def test_zero_voltage_is_a_real_reading_with_obd_power_warning(self):
+        warning = battery_voltage_warning(0.0, Translator("en"))
+        self.assertIn("0.00 V", warning)
+        self.assertIn("OBD port may have no power", warning)
+        self.assertIn("0.00", battery_voltage_warning(0.0, Translator("ar")))
+
+
+class LocalizedErrorTests(unittest.TestCase):
+    def test_unknown_exception_detail_is_not_shown(self):
+        error = RuntimeError("secret DLL/vendor details")
+        message = translated_error_message(error, Translator("en"))
+        self.assertIn("session log", message)
+        self.assertNotIn("secret DLL", message)
+
+    def test_pdf_font_error_has_specific_localized_message(self):
+        error = ReportError("raw font path details", key="font_unavailable")
+        for lang in ("en", "ar"):
+            message = report_error_message(error, Translator(lang))
+            self.assertNotIn("raw font path", message)
+            self.assertIn("Arial", message)
+
+    def test_report_write_error_does_not_expose_technical_detail(self):
+        message = report_error_message(OSError("private/path/and/os error"), Translator("en"))
+        self.assertIn("session log", message)
+        self.assertNotIn("private/path", message)
+
+    def test_clear_negative_response_is_translated(self):
+        self.assertIn("does not support", clear_result_text("NRC:11", Translator("en")))
+        self.assertIn("غير مدعومة", clear_result_text("NRC:11", Translator("ar")))
+
+    def test_no_device_notice_explains_driver_registration(self):
+        en = j2534_discovery_notice(0, Translator("en"))
+        ar = j2534_discovery_notice(0, Translator("ar"))
+        self.assertIn("driver", en)
+        self.assertIn("registered", en)
+        self.assertIn("تعريف", ar)
+        self.assertIn("مسجل", ar)
+        self.assertIsNone(j2534_discovery_notice(1, Translator("en")))
 
 
 class LiveDataLossThresholdTests(unittest.TestCase):

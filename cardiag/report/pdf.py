@@ -32,7 +32,9 @@ HEADER_FILL = (235, 238, 243)
 
 
 class ReportError(Exception):
-    pass
+    def __init__(self, message: str = "", key: str | None = None):
+        super().__init__(message)
+        self.key = key
 
 
 def visual_line(text: str, rtl: bool) -> str:
@@ -59,7 +61,8 @@ def find_fonts() -> tuple[str, str]:
             r, b = folder / regular, folder / bold
             if r.exists():
                 return str(r), str(b if b.exists() else r)
-    raise ReportError("No font with Arabic letters found (looked for Arial, Tahoma, Segoe UI).")
+    raise ReportError("No Arabic-capable font found (looked for Arial, Tahoma, Segoe UI).",
+                      key="font_unavailable")
 
 
 class _Pdf(FPDF):

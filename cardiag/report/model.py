@@ -65,7 +65,8 @@ def build_report(snapshot: SessionSnapshot, tr: Translator, include_vin: bool,
     unknown = tr("report.unknown")
     fields = [
         (tr("report.vin"), vin_text),
-        (tr("report.battery"), battery_text(snapshot.battery, tr) if snapshot.battery else unknown),
+        (tr("report.battery"), battery_text(snapshot.battery, tr)
+         if snapshot.battery is not None else unknown),
         (tr("report.mil"), mil_text(snapshot.mil, tr) if snapshot.mil is not None else unknown),
         (tr("report.protocol"), snapshot.protocol or unknown),
         (tr("report.interface"), snapshot.interface or unknown),

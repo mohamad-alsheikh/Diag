@@ -34,7 +34,10 @@ from ..report import ReportError, SessionSnapshot, build_report, default_filenam
 from ..settings import load_settings, save_settings
 from ..sim import SimulatedCanBus
 from . import dialogs
-from .validation import battery_voltage_warning, live_data_loss_check_due, parse_poll_interval
+from .validation import (battery_voltage_warning, clear_result_text,
+                         j2534_discovery_notice, live_data_loss_check_due,
+                         parse_poll_interval, report_error_message,
+                         translated_error_message)
 from .widgets import CodesView, LiveGraph
 
 log = logging.getLogger("cardiag.gui")
@@ -136,7 +139,8 @@ class App:
         logging.getLogger("cardiag").addHandler(QueueLogHandler(self))
         self.devices = list_devices()
         self._build_ui()
-        self._set_status(self.tr("status.not_connected"))
+        self._set_status(j2534_discovery_notice(len(self.devices), self.tr)
+                         or self.tr("status.not_connected"))
         log.info("Python is %d-bit. Found %d J2534 device(s).", PYTHON_BITS, len(self.devices))
         for d in self.devices:
             if not d.loadable:
@@ -473,10 +477,7 @@ class App:
         t.configure(state="disabled")
 
     def _error_text(self, e: Exception) -> str:
-        key = getattr(e, "key", None)
-        if key and self.tr.has(f"errors.{key}"):
-            return self.tr(f"errors.{key}")
-        return str(e)
+        return translated_error_message(e, self.tr)
 
     def _error(self, e: Exception):
         if self.closing:
@@ -532,6 +533,8 @@ class App:
         self.devices = list_devices()
         self.device_index = None
         self._fill_device_combo()
+        self._set_status(j2534_discovery_notice(len(self.devices), self.tr)
+                         or self.tr("status.not_connected"))
         for d in self.devices:
             if not d.loadable:
                 log.warning("%s: %s", d.name, d.problem)
@@ -553,7 +556,8 @@ class App:
         if idx < len(self.devices):
             dev = self.devices[idx]
             if not dev.loadable:
-                dialogs.message(self.root, self.tr, self.tr("dialog.error_title"), dev.problem,
+                dialogs.message(self.root, self.tr, self.tr("dialog.error_title"),
+                                self.tr("device.unusable"),
                                 icon="error")
                 return
             from ..transport.j2534_bus import J2534CanBus
@@ -769,7 +773,7 @@ class App:
                                 self.tr("clear.none_confirmed"), icon="warning")
             else:
                 lines = [self.tr("clear.result_line", module=self.module_label(e),
-                                 result=self.tr("clear.result_ok") if r == "OK" else r)
+                                 result=clear_result_text(r, self.tr))
                          for e, r in result.items()]
                 dialogs.message(self.root, self.tr, self.tr("clear.result_title"),
                                 [("normal", ln) for ln in lines])
@@ -1024,10 +1028,12 @@ class App:
             report = build_report(self._snapshot(), self.tr, include_vin)
             write_pdf(report, path)
         except (ReportError, OSError) as e:
+            log.exception("Failed to save PDF report")
             self.report_busy = False
-            self._set_status(self.tr("report.failed", detail=str(e)))
+            message = report_error_message(e, self.tr)
+            self._set_status(message)
             dialogs.message(self.root, self.tr, self.tr("report.save_title"),
-                            self.tr("report.failed", detail=str(e)), icon="error")
+                            message, icon="error")
             return
         self.report_busy = False
         self._set_status(self.tr("status.report_saved", path=path))
