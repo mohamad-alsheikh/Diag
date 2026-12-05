@@ -45,6 +45,29 @@ class Addressing:
     is_response: Callable[[int], bool]
     request_id_for: Callable[[int], int]
     rx_filters: tuple[RxFilter, ...]
+    # ISO 15765-2 "extended addressing": one address byte in front of every
+    # frame (e.g. Toyota body ECUs on 0x750 + 0x40). None = normal addressing.
+    tx_ext: int | None = None
+    rx_ext: int | None = None
+    # Bytes per CAN frame. Classic CAN = 8. CAN FD (up to 64) is NOT
+    # implemented yet; this is the one place it will plug in.
+    frame_len: int = 8
+
+
+def physical(request_id: int, response_id: int, extended: bool = False,
+             tx_ext: int | None = None, rx_ext: int | None = None) -> Addressing:
+    """Addressing for talking to ONE module (UDS / KWP module scan)."""
+    mask = 0x1FFFFFFF if extended else 0x7FF
+    return Addressing(
+        name=f"{request_id:X}/{response_id:X}" + (f" ext {tx_ext:02X}" if tx_ext is not None else ""),
+        extended=extended,
+        functional_id=request_id,          # never used for functional requests
+        is_response=lambda cid: cid == response_id,
+        request_id_for=lambda cid: request_id,
+        rx_filters=(RxFilter(pattern=response_id, mask=mask),),
+        tx_ext=tx_ext,
+        rx_ext=rx_ext if rx_ext is not None else tx_ext,
+    )
 
 
 OBD_11BIT = Addressing(
@@ -80,8 +103,8 @@ class EcuResponse:
         return self.data[2] if self.is_negative else None
 
 
-def _pad(data: bytes) -> bytes:
-    return bytes(data) + bytes([PAD_BYTE]) * (8 - len(data))
+def _pad(data: bytes, frame_len: int = 8) -> bytes:
+    return bytes(data) + bytes([PAD_BYTE]) * (frame_len - len(data))
 
 
 def _stmin_seconds(b: int) -> float:
@@ -103,30 +126,44 @@ class IsoTp:
     def __init__(self, bus: CanBus, addressing: Addressing):
         self.bus = bus
         self.addr = addressing
+        self.tx_prefix = b"" if addressing.tx_ext is None else bytes([addressing.tx_ext])
+        # bytes left for PCI + data in one frame (7 with normal addressing)
+        self.room = addressing.frame_len - len(self.tx_prefix)
 
     # ------------------------------------------------------------------
     def _frame(self, can_id: int, data: bytes) -> CanFrame:
-        return CanFrame(can_id, _pad(data), self.addr.extended)
+        return CanFrame(can_id, _pad(self.tx_prefix + data, self.addr.frame_len),
+                        self.addr.extended)
+
+    def _strip(self, data: bytes) -> bytes | None:
+        """Remove the extended-address byte of a received frame; None = not for us."""
+        if self.addr.rx_ext is None:
+            return bytes(data)
+        if not data or data[0] != self.addr.rx_ext:
+            return None
+        return bytes(data[1:])
 
     def _send_payload(self, tx_id: int, payload: bytes, expect_fc_from: int | None):
         n = len(payload)
-        if n <= 7:
+        room = self.room
+        if n <= room - 1:
             self.bus.send(self._frame(tx_id, bytes([n]) + payload))
             return
         if expect_fc_from is None:
             raise IsoTpError("Multi-frame requests need physical addressing")
         if n > 0xFFF:
             raise IsoTpError("Payload too long")
-        self.bus.send(self._frame(tx_id, bytes([0x10 | (n >> 8), n & 0xFF]) + payload[:6]))
-        pos, sn = 6, 1
+        first = room - 2
+        self.bus.send(self._frame(tx_id, bytes([0x10 | (n >> 8), n & 0xFF]) + payload[:first]))
+        pos, sn = first, 1
         while pos < n:
             bs, stmin = self._wait_fc(expect_fc_from)
             sent_in_block = 0
             while pos < n and (bs == 0 or sent_in_block < bs):
                 if stmin:
                     time.sleep(stmin)
-                self.bus.send(self._frame(tx_id, bytes([0x20 | sn]) + payload[pos:pos + 7]))
-                pos += 7
+                self.bus.send(self._frame(tx_id, bytes([0x20 | sn]) + payload[pos:pos + room - 1]))
+                pos += room - 1
                 sn = (sn + 1) & 0x0F
                 sent_in_block += 1
 
@@ -136,11 +173,12 @@ class IsoTp:
             f = self.bus.recv(deadline - time.monotonic())
             if f is None or f.can_id != from_id or not f.data:
                 continue
-            if f.data[0] >> 4 != 3:
+            data = self._strip(f.data)
+            if not data or data[0] >> 4 != 3:
                 continue
-            status = f.data[0] & 0x0F
+            status = data[0] & 0x0F
             if status == 0:      # clear to send
-                return f.data[1], _stmin_seconds(f.data[2])
+                return data[1], _stmin_seconds(data[2])
             if status == 1:      # wait
                 deadline = time.monotonic() + 1.0
                 continue
@@ -194,15 +232,20 @@ class IsoTp:
                 continue
             if ecu_id is not None and cid != ecu_id:
                 continue
-            pci = f.data[0] >> 4
+            data = self._strip(f.data)
+            if not data:
+                continue
+            pci = data[0] >> 4
             if pci == 0:
-                length = f.data[0] & 0x0F
-                if length == 0 or length > len(f.data) - 1:
+                length = data[0] & 0x0F
+                if length == 0 or length > len(data) - 1:
                     continue
-                msg = bytes(f.data[1:1 + length])
+                msg = bytes(data[1:1 + length])
             elif pci == 1:
-                total = ((f.data[0] & 0x0F) << 8) | f.data[1]
-                partial[cid] = _RxState(total, f.data[2:8])
+                if len(data) < 2:
+                    continue
+                total = ((data[0] & 0x0F) << 8) | data[1]
+                partial[cid] = _RxState(total, data[2:])
                 # Flow control: send everything, no gaps
                 self.bus.send(self._frame(self.addr.request_id_for(cid), bytes([0x30, 0x00, 0x00])))
                 deadline = max(deadline, time.monotonic() + 1.0)
@@ -211,12 +254,12 @@ class IsoTp:
                 st = partial.get(cid)
                 if st is None:
                     continue
-                sn = f.data[0] & 0x0F
+                sn = data[0] & 0x0F
                 if sn != st.next_sn:
                     log.warning("ECU %X: sequence error (got %d, want %d), dropping", cid, sn, st.next_sn)
                     del partial[cid]
                     continue
-                st.buf += f.data[1:]
+                st.buf += data[1:]
                 st.next_sn = (sn + 1) & 0x0F
                 deadline = max(deadline, time.monotonic() + 1.0)
                 if len(st.buf) < st.total:

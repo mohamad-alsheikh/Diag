@@ -1,9 +1,18 @@
 """A pretend car on a pretend CAN bus.
 
-Lets you try the whole program (GUI, codes, live data, logging) at your desk
-with no cable and no car. It behaves like a real CAN car at 500 kbit/s 11-bit:
-an engine ECU (7E0/7E8) and a transmission ECU (7E1/7E9), answering with real
-ISO-TP frames, including multi-frame answers that need flow control.
+Lets you try the whole program (GUI, codes, live data, module scan, logging)
+at your desk with no cable and no car. It behaves like a Toyota-style CAN car
+at 500 kbit/s 11-bit, answering with real ISO-TP frames (including multi-frame
+answers that need flow control):
+
+  7E0/7E8  engine        OBD2 + KWP-on-CAN
+  7E1/7E9  transmission  OBD2 + UDS
+  7B0/7B8  ABS / VSC     UDS
+  780/788  airbag        KWP-on-CAN
+  750/758  main body     UDS, ISO-TP extended addressing (address byte 40)
+  7C0/7C8  cluster       present in the brand data but NEVER answers
+
+These modules are made up for testing; their codes and part numbers are fake.
 """
 
 from __future__ import annotations
@@ -25,12 +34,76 @@ def _bitmap(base: int, supported: set[int]) -> bytes:
     return v.to_bytes(4, "big")
 
 
+SIM_VIN = "JTDBR32E720123456"
+_UDS_STATUS = {"Stored": 0x09, "Pending": 0x05, "History": 0x20}
+_KWP_STATUS = {"Stored": 0x60, "Pending": 0x40, "History": 0x20}
+DIAG_SIDS = {0x10, 0x14, 0x18, 0x19, 0x1A, 0x21, 0x22, 0x3E}
+
+
+class SimDiag:
+    """UDS or KWP-on-CAN answers for one pretend module."""
+
+    def __init__(self, protocol: str, codes, clear, ids: dict[int, bytes] | None = None):
+        self.protocol = protocol
+        self.codes = codes            # function() -> [(code, kind)]
+        self.clear = clear            # function() that erases the codes
+        self.ids = ids or {}          # UDS DID / KWP identification option -> value
+        self.requests: list[bytes] = []
+
+    def handle(self, req: bytes) -> bytes | None:
+        self.requests.append(req)
+        sid, sub = req[0], (req[1] if len(req) > 1 else None)
+        uds = self.protocol == "uds"
+        if sid == 0x10:
+            if uds and sub is not None and sub & 0x80:
+                return None                               # positive reply suppressed
+            ok = {0x01, 0x03} if uds else {0x81}
+            if sub in ok:
+                return bytes([0x50, sub]) + (b"\x00\x32\x01\xF4" if uds else b"")
+            return bytes([0x7F, sid, 0x12])
+        if sid == 0x3E:
+            return None if sub == 0x80 or sub == 0x02 else bytes([0x7E, sub or 0])
+        if sid == 0x14:
+            self.clear()
+            return b"\x54" if uds else b"\x54\xFF\x00"
+        if uds and sid == 0x19:
+            if sub != 0x02:
+                return bytes([0x7F, sid, 0x12])
+            out = bytearray(b"\x59\x02\xFF")
+            for code, kind in self.codes():
+                base, _, ftb = code.partition("-")
+                out += encode_dtc(base) + bytes([int(ftb or "0", 16), _UDS_STATUS[kind]])
+            return bytes(out)
+        if uds and sid == 0x22 and len(req) == 3:
+            did = (req[1] << 8) | req[2]
+            if did in self.ids:
+                return b"\x62" + req[1:3] + self.ids[did]
+            return bytes([0x7F, sid, 0x31])
+        if not uds and sid == 0x18:
+            codes = self.codes()
+            out = bytearray([0x58, len(codes)])
+            for code, kind in codes:
+                out += encode_dtc(code) + bytes([_KWP_STATUS[kind]])
+            return bytes(out)
+        if not uds and sid == 0x1A and sub in self.ids:
+            return bytes([0x5A, sub]) + self.ids[sub]
+        if not uds and sid in (0x1A, 0x21):
+            return bytes([0x7F, sid, 0x31])
+        return bytes([0x7F, sid, 0x11])                  # service not supported
+
+
 class SimEcu:
-    def __init__(self, rx_id, tx_id, name, pids, stored, pending, permanent):
+    def __init__(self, rx_id, tx_id, name, pids=None, stored=(), pending=(), permanent=(),
+                 diag: SimDiag | None = None, ext: int | None = None, obd: bool = True,
+                 mute: bool = False):
         self.rx_id, self.tx_id, self.name = rx_id, tx_id, name
-        self.pids = pids                    # pid -> function() -> bytes
-        self.stored, self.pending, self.permanent = stored, pending, permanent
-        self.vin = "JTDBR32E720123456"
+        self.pids = pids or {}              # pid -> function() -> bytes
+        self.stored, self.pending, self.permanent = list(stored), list(pending), list(permanent)
+        self.vin = SIM_VIN
+        self.diag = diag                    # UDS / KWP answers (module scan)
+        self.ext = ext                      # ISO-TP extended address byte, or None
+        self.obd = obd                      # answers OBD2 functional requests (7DF)
+        self.mute = mute                    # never answers anything
         self.out_queue: deque[bytes] = deque()   # CFs waiting for flow control
 
     def supported(self) -> set[int]:
@@ -43,6 +116,10 @@ class SimEcu:
 
     def handle(self, req: bytes) -> bytes | None:
         sid = req[0]
+        if sid in DIAG_SIDS:
+            return self.diag.handle(req) if self.diag else bytes([0x7F, sid, 0x11])
+        if not self.obd:
+            return bytes([0x7F, sid, 0x11])
         if sid == 0x01:
             out = bytearray([0x41])
             for pid in req[1:]:
@@ -70,15 +147,17 @@ class SimEcu:
 
     def segment(self, msg: bytes) -> list[bytes]:
         """Return the frames to send now; the rest wait for flow control."""
-        if len(msg) <= 7:
-            return [bytes([len(msg)]) + msg]
+        prefix = b"" if self.ext is None else bytes([self.ext])
+        room = 8 - len(prefix)
+        if len(msg) <= room - 1:
+            return [prefix + bytes([len(msg)]) + msg]
         n = len(msg)
-        first = bytes([0x10 | (n >> 8), n & 0xFF]) + msg[:6]
-        pos, sn = 6, 1
+        first = prefix + bytes([0x10 | (n >> 8), n & 0xFF]) + msg[:room - 2]
+        pos, sn = room - 2, 1
         self.out_queue.clear()
         while pos < n:
-            self.out_queue.append(bytes([0x20 | sn]) + msg[pos:pos + 7])
-            pos += 7
+            self.out_queue.append(prefix + bytes([0x20 | sn]) + msg[pos:pos + room - 1])
+            pos += room - 1
             sn = (sn + 1) & 0xF
         return [first]
 
@@ -121,11 +200,43 @@ class SimulatedCanBus(CanBus):
         }
         self.engine = SimEcu(0x7E0, 0x7E8, "ECM-EngineControl", engine_pids,
                              stored=["P0301", "P0171"], pending=["P0420"], permanent=["P0301"])
+        self.engine.diag = SimDiag(
+            "kwp", lambda: self._obd_codes(self.engine), lambda: self._obd_clear(self.engine),
+            {0x90: SIM_VIN.encode()})
         tcm_pids = {0x01: lambda: b"\x01\x00\x00\x00", 0x0D: lambda: b"\x00"}
         self.tcm = SimEcu(0x7E1, 0x7E9, "TCM-TransmissionCtrl", tcm_pids,
                           stored=["P0715"], pending=[], permanent=[])
         self.tcm.vin = None
-        self.ecus = [self.engine, self.tcm]
+        self.tcm.diag = SimDiag(
+            "uds", lambda: self._obd_codes(self.tcm), lambda: self._obd_clear(self.tcm),
+            {0xF187: b"89530-SIM01", 0xF195: b"ECT 1.04"})
+
+        self.abs_codes = [("C1241", "Stored"), ("C0200-1C", "Pending"), ("U0100", "History")]
+        self.abs = self._module(0x7B0, 0x7B8, "ABS", "uds", self.abs_codes,
+                                {0xF190: SIM_VIN.encode(), 0xF187: b"89540-SIM02",
+                                 0xF195: b"VSC 2.31"})
+        self.airbag_codes = [("B0100", "Stored"), ("B0103", "Pending"), ("B1650", "History")]
+        self.airbag = self._module(0x780, 0x788, "SRS", "kwp", self.airbag_codes,
+                                   {0x90: SIM_VIN.encode()})
+        self.body_codes = [("B2799", "Stored")]
+        self.body = self._module(0x750, 0x758, "MainBody", "uds", self.body_codes,
+                                 {0xF190: SIM_VIN.encode(), 0xF195: b"BODY 5.0"}, ext=0x40)
+        self.cluster = SimEcu(0x7C0, 0x7C8, "Meter", obd=False, mute=True)
+        self.ecus = [self.engine, self.tcm, self.abs, self.airbag, self.body, self.cluster]
+
+    @staticmethod
+    def _module(rx, tx, name, protocol, codes: list, ids, ext=None) -> SimEcu:
+        diag = SimDiag(protocol, lambda: list(codes), codes.clear, ids)
+        return SimEcu(rx, tx, name, diag=diag, ext=ext, obd=False)
+
+    @staticmethod
+    def _obd_codes(ecu: SimEcu) -> list[tuple[str, str]]:
+        return [(c, "Stored") for c in ecu.stored] + [(c, "Pending") for c in ecu.pending]
+
+    @staticmethod
+    def _obd_clear(ecu: SimEcu):
+        ecu.stored.clear()
+        ecu.pending.clear()
 
     def _t(self) -> float:
         return time.monotonic() - self.t0
@@ -145,16 +256,30 @@ class SimulatedCanBus(CanBus):
     def _send(self, frame: CanFrame):
         if not self._car_listens() or not frame.data:
             return
-        pci = frame.data[0] >> 4
         for ecu in self.ecus:
-            if frame.can_id not in (0x7DF, ecu.rx_id):
+            if ecu.mute:
                 continue
+            if frame.can_id == 0x7DF:
+                if not ecu.obd:
+                    continue
+            elif frame.can_id != ecu.rx_id:
+                continue
+            data = bytes(frame.data)
+            if ecu.ext is not None and frame.can_id == ecu.rx_id:
+                if data[0] != ecu.ext:
+                    continue
+                data = data[1:]
+            if not data:
+                continue
+            pci = data[0] >> 4
             if pci == 3 and frame.can_id == ecu.rx_id:      # flow control from tester
                 while ecu.out_queue:
                     self._reply(ecu, ecu.out_queue.popleft())
             elif pci == 0:
-                n = frame.data[0] & 0xF
-                req = bytes(frame.data[1:1 + n])
+                n = data[0] & 0xF
+                req = data[1:1 + n]
+                if not req:
+                    continue
                 if len(req) > 2 and req[0] == 0x01:
                     self.multi_pid_requests += 1
                     if self.multi_pid_mode == "negative":

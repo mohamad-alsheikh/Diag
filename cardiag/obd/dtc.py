@@ -62,8 +62,9 @@ def is_manufacturer_specific(code: str) -> bool:
 
 
 def lookup(code: str, lang: str = "en") -> tuple[str | None, str]:
-    """Return (description or None, how it was found: KNOWN/ENGLISH_ONLY/...)."""
-    code = code.upper()
+    """Return (description or None, how it was found: KNOWN/ENGLISH_ONLY/...).
+    A UDS failure-type suffix (C1241-1F) is ignored for the lookup."""
+    code = code.upper().split("-")[0]
     desc = descriptions(lang).get(code)
     if desc:
         return desc, KNOWN
