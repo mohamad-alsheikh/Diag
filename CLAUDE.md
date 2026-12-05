@@ -1,0 +1,126 @@
+# CarDiag – instructions for coding agents
+
+CarDiag is a Windows desktop tool for reading car diagnostics through a J2534
+pass-thru cable (Tactrix OpenPort 2.0 today). It reads OBD2 codes, live data, VIN
+and module codes (UDS / KWP2000 on CAN), and writes a PDF report. The UI is
+Arabic (default) and English, written in tkinter. The README has the
+user-facing details and the layer diagram. This file covers what an agent needs
+to work safely and avoid surprises.
+
+## Commands
+
+Always use the **32-bit** interpreter. The J2534 driver DLL is 32-bit, and
+`python` / `py` alone may start a 64-bit Python that cannot load it.
+
+```powershell
+py -3.12-32 -m unittest discover -s tests            # full suite, ~130 tests, ~20 s
+py -3.12-32 -m unittest tests.test_diag -v           # one file
+py -3.12-32 -m unittest tests.test_diag.ServiceWhitelistTests   # one class
+py -3.12-32 -m pip install -r requirements.txt       # PDF dependencies
+py -3.12-32 run_gui.py                               # GUI; pick "Simulator" to run without a car
+```
+
+- Tests use plain `unittest` and the simulator (`cardiag/sim/vehicle.py`). There
+  is no pytest, linter or formatter configured; don't add one without asking.
+- `py -3.12-32 -m cardiag.probe` talks to a **real car** through the cable. Do not
+  run it, or the GUI against real hardware, unless the user asks you to.
+- You cannot test on a real car. Say so when a change depends on real-vehicle
+  behaviour, and say what the user should check on the car.
+
+## Safety rules (non-negotiable)
+
+This tool is connected to real cars. A wrong request can unlock, reset or
+reprogram a module.
+
+1. **Read-only, enforced in one place.** Every module request passes
+   `cardiag/diag/services.py` → `check()`. Never send a diagnostic request that
+   bypasses it, and never add a service or sub-function to `ALLOWED` without the
+   user explicitly asking for that service. Write, program, reset, unlock, routine
+   and I/O control services (0x11, 0x27, 0x2E, 0x2F, 0x31, 0x34, 0x36, 0x3D, 0x85, …)
+   stay blocked. Programming session (UDS 10 02) stays blocked.
+2. **Clearing codes always needs confirmation.** `allow_clear=True` is passed
+   only after the user confirms the dialog, and only after the battery check
+   (warn below 12.0 V or when the voltage is unknown). Keep the extra airbag/SRS
+   warning and explanations for any new clear path.
+3. **`verified` means "confirmed on a real car with this program".** In
+   `cardiag/data/brands/*.json` every module and data identifier needs `source`
+   and `verified`. New entries are `"verified": false`. Only set `true` when the
+   user says they confirmed it on a car, and give the `source`. A test asserts
+   that no Toyota entry is verified.
+4. **Privacy.** `logs/` holds raw traffic, VINs and customer car data: never
+   commit it, and don't paste VINs into commits, PRs or issues. The PDF asks
+   before including the VIN; keep that.
+5. **No licensed files.** Never commit vendor DLLs, drivers, firmware or OEM data
+   files (ODX/PDX/CBF/…). `.gitignore` already blocks them; don't weaken it.
+
+## Architecture in one breath
+
+`gui/` → `obd/client.py` (OBD2) or `diag/` (module scan) → `transport/isotp.py`
+(our own ISO-TP) → `transport/can_bus.py` → `transport/j2534_bus.py` →
+`j2534/api.py` (ctypes) → cable.
+
+- We use **raw CAN + our own ISO-TP**, not the J2534 ISO15765 mode. This is on
+  purpose (vendor-neutral, full frame logging, any address). Don't "simplify" it
+  to the driver's ISO15765 mode.
+- The simulator (`sim/vehicle.py`) is a `CanBus` too, so the whole stack above
+  the cable runs in tests. When you add a protocol feature, teach the simulator to
+  answer it and test end to end through it.
+- Cables are found from the Windows registry (`j2534/registry.py`), never
+  hard-coded.
+- CAN FD is not implemented: `Addressing.frame_len` is where it will plug in.
+
+## GUI and threading
+
+- `gui/app.py` runs all car traffic on one background `Worker` thread. Worker code
+  must not touch Tk objects. It passes plain values back, and the window thread
+  picks them up in `_poll_ui` (via `root.after`). Keep that split.
+- Keep logic out of `gui/`. Text building, grouping, formatting and report
+  content go in `presentation.py`, `report/model.py`, `gui/validation.py` and so
+  on, so they can be unit-tested without a window. Dialog bodies
+  (e.g. `module_clear_body`) are built in `presentation.py`.
+
+## Translations (Arabic and English)
+
+- Every user-visible string goes in **both** `cardiag/i18n/en.json` and
+  `cardiag/i18n/ar.json`, with the same keys and the same `{placeholders}`.
+  Arabic is the default, and missing Arabic falls back to English. Don't rely on
+  that fallback: add the Arabic text.
+- No literal UI text in `gui/`. `tests/test_i18n.py` parses the GUI code and fails
+  on hardcoded strings in `Label`, `Button`, message boxes, `_set_status`, etc. It
+  also checks that every key used in code exists. Keys must start with one of the
+  prefixes listed in `PREFIXES` there; add a prefix there if you introduce a new
+  group.
+- Right-to-left: Arabic lines are wrapped in direction marks and line-broken by
+  our code (`i18n.wrap_text`, `rtl_marks`), because Tk's own wrapping loses the
+  marks. Use those helpers instead of Tk `wraplength` for Arabic text. Layouts,
+  table columns and tabs are mirrored in Arabic.
+- Fault-code descriptions live in `cardiag/data/dtc/<lang>/*.json`. Brand module
+  names in the brand files have `en` and `ar`.
+- User-facing errors are translated and must not show raw exception text
+  (see `LocalizedErrorTests`).
+
+## Dependencies and platform
+
+- Windows only, 32-bit Python 3.12. tkinter is from the standard library.
+- Only three packages, all pinned, all for the PDF (`requirements.txt`).
+  **`python-bidi` stays at 0.4.2:** newer versions ship a compiled DLL that
+  Windows Application Control blocks on the target laptop. Prefer the standard
+  library over new dependencies, and ask before adding one. Any new package must
+  be pure Python or proven to load on that machine.
+- The PDF uses Arial from `C:\Windows\Fonts`. Don't bundle fonts.
+
+## Workflow and conventions
+
+- Work on a feature branch (`phase<N>-<topic>` or `fix-<topic>`) and open a PR
+  into `main`. Don't commit to `main` directly.
+- Run the full test suite before every commit. Add tests with each change; new
+  behaviour that talks to a module gets a simulator test.
+- Commit messages: imperative subject under ~72 characters, then a body of short
+  `-` bullets saying what changed and why, file by file where useful. Mention
+  "Arabic and English" when texts change, and end with the new test count
+  (e.g. "130 tests in total").
+- Write user-facing text and docs in plain, simple language with short sentences,
+  in the README's style. Arabic is the main UI language; English texts stay
+  simple so they translate cleanly.
+- Update the README when you change what the user sees or how to install or run
+  the tool, and update its section 4 tree when you add a module.
