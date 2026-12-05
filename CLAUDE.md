@@ -1,11 +1,39 @@
 # CarDiag – instructions for coding agents
 
 CarDiag is a Windows desktop tool for reading car diagnostics through a J2534
-pass-thru cable (Tactrix OpenPort 2.0 today). It reads OBD2 codes, live data, VIN
-and module codes (UDS / KWP2000 on CAN), and writes a PDF report. The UI is
-Arabic (default) and English, written in tkinter. The README has the
-user-facing details and the layer diagram. This file covers what an agent needs
-to work safely and avoid surprises.
+pass-thru cable. Any J2534 cable should work. The cable is not bought yet; the
+likely target is a TOPDON RLink. Nothing in the code may be specific to one
+vendor. It reads OBD2 codes, live data, VIN and module codes (UDS / KWP2000 on
+CAN), and writes a PDF report. The UI is Arabic (default) and English, written
+in tkinter. The README has the user-facing details and the layer diagram. This
+file covers what an agent needs to work safely and avoid surprises.
+
+## Scope
+
+- Cars from about 2010 onward, **CAN only**.
+- Don't add K-Line, KWP2000 over K-Line or J1850.
+- DoIP and CAN FD come later (see the roadmap).
+- The first brand is Toyota, for the Oman market.
+
+## Roadmap
+
+1. Stability – done.
+2. Real-car test – waiting for the cable.
+3. Usability – done.
+4. UDS module scan – done.
+5. Trusted repair-info database.
+6. AI-guided troubleshooting.
+7. DoIP and CAN FD.
+
+Later, as their own phases:
+
+- **Active tests** (0x2F, and selected 0x31 routines). They need a per-module
+  allow-list, an engine-off check, a time limit, a stop button, and a return to
+  default when the cable disconnects. Until that phase starts, the safety rules
+  below keep these services blocked.
+- **Programming, coding and security access** come last, if ever.
+
+Never start a phase unless the user asks for it.
 
 ## Commands
 
