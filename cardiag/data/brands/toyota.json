@@ -16,9 +16,9 @@
       "request_id": "7E0",
       "response_id": "7E8",
       "protocol": "auto",
-      "source": "ISO 15765-4 legislated OBD-II physical address of ECU #1 (engine on Toyota)",
-      "verified": true,
-      "notes": "Address is the legislated OBD one. Whether this module answers UDS or KWP-style requests depends on the model year."
+      "source": "ISO 15765-4 legislated OBD-II physical address of ECU #1 (the engine ECU)",
+      "verified": false,
+      "notes": "The address is the standard OBD one, but this module scan (UDS / KWP requests) has not been confirmed on a real Toyota yet. Whether it answers UDS or KWP-style requests depends on the model year."
     },
     {
       "key": "transmission",

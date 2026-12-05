@@ -5,6 +5,7 @@ Run with:  python -m unittest discover -s tests -v
 """
 
 import copy
+import dataclasses
 import os
 import tempfile
 import unittest
@@ -19,7 +20,7 @@ from cardiag.diag import services
 from cardiag.diag.brands import list_brands, parse_brand
 from cardiag.diag.client import (MODULE_KINDS, decode_value, kwp_kind, parse_kwp_dtcs,
                                  parse_uds_dtcs, uds_kind)
-from cardiag.diag.scan import check_bus
+from cardiag.diag.scan import check_bus, scan_module
 from cardiag.i18n import Translator
 from cardiag.obd import dtc as dtc_mod
 from cardiag.obd.dtc import Dtc, encode_dtc
@@ -183,8 +184,10 @@ class BrandDataTests(unittest.TestCase):
             self.assertTrue(m.name("en") and m.name("ar"))
         for d in b.data_ids:
             self.assertTrue(d.source)
-        # only the engine address is a published standard (ISO 15765-4)
-        self.assertEqual([m.key for m in b.modules if m.verified], ["engine"])
+        # 'verified' = confirmed on a real car with this program: nothing yet,
+        # not even the engine (its address is standard, the module scan is not)
+        self.assertEqual([m.key for m in b.modules if m.verified], [])
+        self.assertFalse(any(d.verified for d in b.data_ids))
         body = next(m for m in b.modules if m.key == "body")
         self.assertEqual(body.tx_ext, 0x40)
 
@@ -449,6 +452,8 @@ def fake_results():
     brand = load_brand("toyota")
     mods = {m.key: m for m in brand.modules}
     abs_ = mods["abs"]
+    # a verified module, to check how verified modules are shown
+    mods["engine"] = dataclasses.replace(mods["engine"], verified=True)
     return brand, [
         ModuleResult(mods["engine"], OK, "kwp",
                      [Dtc("P0301", "Stored", mods["engine"].uid, "engine")]),
@@ -512,15 +517,67 @@ class ModuleClearWarningTests(unittest.TestCase):
             self.assertIn(tr(key), engine)
             self.assertNotIn(tr(key), airbag)
 
+    def reread(self, key, status=OK, codes=()):
+        m = self.mods[key]
+        return ModuleResult(m, status, "kwp" if status in (OK, ERROR) else None,
+                            [Dtc(c, "Stored", m.uid, key) for c in codes])
+
     def test_airbag_refusal_is_explained(self):
         for lang in ("en", "ar"):
             tr = Translator(lang)
             note = ("warning", tr("clear.airbag_refused"))
             for outcome in ("NRC:22", "NRC:31", "NO_ANSWER"):
-                self.assertIn(note, module_clear_result_body(self.mods["airbag"], outcome, "x", tr))
-            self.assertEqual(module_clear_result_body(self.mods["airbag"], "OK", "x", tr),
+                body = module_clear_result_body(self.mods["airbag"], outcome,
+                                                self.reread("airbag", codes=["B0100"]), "x", tr)
+                self.assertEqual(body, [("normal", "x"), note])
+            self.assertEqual(module_clear_result_body(self.mods["abs"], "NRC:22",
+                                                      self.reread("abs"), "x", tr),
                              [("normal", "x")])
-            self.assertNotIn(note, module_clear_result_body(self.mods["abs"], "NRC:22", "x", tr))
+
+    def test_airbag_ok_but_codes_still_there(self):
+        for lang in ("en", "ar"):
+            tr = Translator(lang)
+            body = module_clear_result_body(self.mods["airbag"], "OK",
+                                            self.reread("airbag", codes=["B0100", "B1650"]),
+                                            "x", tr)
+            self.assertEqual(body, [("normal", "x"),
+                                    ("warning", tr("clear.airbag_codes_remain", count=2))])
+            self.assertIn("2", body[1][1])
+        # other modules: no airbag text
+        self.assertEqual(module_clear_result_body(self.mods["abs"], "OK",
+                                                  self.reread("abs", codes=["C1241"]), "x",
+                                                  Translator("en")), [("normal", "x")])
+
+    def test_airbag_ok_but_no_answer_when_read_again(self):
+        for lang in ("en", "ar"):
+            tr = Translator(lang)
+            note = ("warning", tr("clear.airbag_no_reread"))
+            for fresh in (self.reread("airbag", status=NO_ANSWER), None):
+                self.assertEqual(module_clear_result_body(self.mods["airbag"], "OK", fresh, "x",
+                                                          tr), [("normal", "x"), note])
+
+    def test_airbag_really_cleared_needs_no_note(self):
+        tr = Translator("en")
+        self.assertEqual(module_clear_result_body(self.mods["airbag"], "OK",
+                                                  self.reread("airbag"), "x", tr),
+                         [("normal", "x")])
+
+    def test_airbag_ok_but_codes_remain_on_simulator(self):
+        """End to end: the module says OK but the fault is still present."""
+        brand = load_brand("toyota")
+        bus = open_sim()
+        try:
+            result = next(r for r in scan_modules(bus, brand) if r.module.key == "airbag")
+            bus.airbag.diag.clear = lambda: None          # accepts, but nothing is erased
+            outcome = clear_module(bus, result, confirmed=True)
+            fresh = scan_module(bus, result.module, brand.data_ids)
+        finally:
+            bus.close()
+        self.assertEqual(outcome, "OK")
+        self.assertEqual(len(fresh.dtcs), 3)
+        tr = Translator("en")
+        self.assertIn(("warning", tr("clear.airbag_codes_remain", count=3)),
+                      module_clear_result_body(result.module, outcome, fresh, "x", tr))
 
 
 class ModuleReportTests(unittest.TestCase):

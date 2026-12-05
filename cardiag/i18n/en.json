@@ -190,6 +190,8 @@
   "clear.module_others": "• Fault codes in the other modules.",
   "clear.airbag_warning": "Airbag (SRS) module: if the airbag light is on, the airbags may NOT open in a crash. Clearing the codes does not fix that. Many airbag modules refuse to clear while a fault is still present, and crash codes can only be removed by a workshop. Never unplug airbag parts or connectors with the ignition on. Have the airbag system checked by a qualified workshop.",
   "clear.airbag_refused": "The airbag module did not clear its codes. This is normal while a fault is still present or after a crash. Have the airbag system checked by a qualified workshop.",
+  "clear.airbag_codes_remain": "The airbag module accepted the clear, but {count} code(s) are still there after reading it again. The fault is still present (or it is a crash code). Have the airbag system checked by a qualified workshop.",
+  "clear.airbag_no_reread": "The airbag module accepted the clear, but did not answer when it was read again, so it is not known whether its codes are gone. Turn the ignition off and on, scan the modules again and watch the airbag light. If the light stays on, have the airbag system checked by a qualified workshop.",
 
   "report.ask_vin_title": "Include the VIN?",
   "report.ask_vin_text": "The VIN identifies this exact car and links to its owner's records. Reports are often shared, so leave it out unless the person receiving the report needs it.\n\nInclude the VIN in the report?",

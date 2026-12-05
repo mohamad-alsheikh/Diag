@@ -172,13 +172,23 @@ def module_clear_body(module, tr: Translator) -> list[tuple[str, str]]:
     return body
 
 
-def module_clear_result_body(module, outcome: str, line: str,
+def module_clear_result_body(module, outcome: str, fresh, line: str,
                              tr: Translator) -> list[tuple[str, str]]:
-    """Result message after a module clear. 'outcome' is 'OK', 'NRC:XX' or
-    'NO_ANSWER'; an airbag module that did not clear gets an explanation."""
+    """Result message after a module clear.
+
+    'outcome' is 'OK', 'NRC:XX' or 'NO_ANSWER'; 'fresh' is the module read
+    again right after the clear (a ModuleResult, or None if not read). For the
+    airbag module the message explains when the clear did not work: refused,
+    accepted but codes still there, or no answer when read again."""
     body = [("normal", line)]
-    if module.role == "airbag" and outcome != "OK":
+    if module.role != "airbag":
+        return body
+    if outcome != "OK":
         body.append(("warning", tr("clear.airbag_refused")))
+    elif fresh is None or not fresh.answered:
+        body.append(("warning", tr("clear.airbag_no_reread")))
+    elif fresh.dtcs:
+        body.append(("warning", tr("clear.airbag_codes_remain", count=len(fresh.dtcs))))
     return body
 
 

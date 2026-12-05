@@ -1053,7 +1053,7 @@ class App:
             line = tr("clear.result_line", module=module_display_label(module, tr),
                       result=clear_result_text(outcome, tr))
             dialogs.message(self.root, tr, tr("clear.result_title"),
-                            module_clear_result_body(module, outcome, line, tr))
+                            module_clear_result_body(module, outcome, fresh, line, tr))
         self.worker.submit(job, ok, self._clear_failed)
 
     # ================================================================== live data
