@@ -9,8 +9,7 @@ Arabic (default) and English. It also writes a log of raw traffic.
 ## 1. What to install (one time)
 
 ### a) Python – the 32-bit version
-The Tactrix OpenPort 2.0 driver (like most J2534 drivers) is **32-bit**, so Python
-must be 32-bit too. A 64-bit Python cannot load a 32-bit driver.
+Most J2534 cable drivers are **32-bit**, so Python must be 32-bit too. A 64-bit Python cannot load a 32-bit driver.
 
 Open PowerShell and run:
 
@@ -41,8 +40,13 @@ font already in Windows (`C:\Windows\Fonts`); no font is copied into the project
 > ("DLL load failed … Application Control policy has blocked this file").
 
 ### b) The cable driver
-Install the **Tactrix OpenPort 2.0 J2534 driver** from tactrix.com ("OpenPort 2.0
-drivers / ECUFlash" installer). Plug in the cable after the driver is installed.
+You need a **J2534 (version 04.04) cable with CAN support** and its **32-bit
+driver**. Install the driver from the cable maker's website, then plug in the
+cable. The program finds installed cables by itself (from the Windows registry).
+
+> No real cable has been tested yet. If your cable does not show up in
+> **Interface**, check that its driver is installed and that it is a 32-bit
+> J2534 driver.
 
 ## 2. Try it without a car (simulator)
 
@@ -77,7 +81,7 @@ In the window, choose **Simulator (no car needed)** and click **Connect**.
 
 ## 3. First test on a real car
 
-1. Plug the OpenPort into the laptop (USB) and into the car's OBD port.
+1. Plug the J2534 cable into the laptop (USB) and into the car's OBD port.
 2. Ignition **ON** (engine can be off or running).
 3. Run the command-line probe first. It prints everything it finds:
 
