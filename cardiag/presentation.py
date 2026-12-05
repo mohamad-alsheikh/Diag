@@ -179,11 +179,14 @@ def module_clear_result_body(module, outcome: str, fresh, line: str,
     'outcome' is 'OK', 'NRC:XX' or 'NO_ANSWER'; 'fresh' is the module read
     again right after the clear (a ModuleResult, or None if not read). For the
     airbag module the message explains when the clear did not work: refused,
-    accepted but codes still there, or no answer when read again."""
+    accepted but codes still there, or no answer when read again. 'NO_ANSWER'
+    means the module did not respond at all, which is not a refusal."""
     body = [("normal", line)]
     if module.role != "airbag":
         return body
-    if outcome != "OK":
+    if outcome == "NO_ANSWER":
+        body.append(("warning", tr("clear.airbag_no_answer")))
+    elif outcome != "OK":
         body.append(("warning", tr("clear.airbag_refused")))
     elif fresh is None or not fresh.answered:
         body.append(("warning", tr("clear.airbag_no_reread")))

@@ -27,7 +27,7 @@
       "request_id": "7E1",
       "response_id": "7E9",
       "protocol": "auto",
-      "source": "ISO 15765-4 OBD-II physical address of ECU #2; used by separate Toyota transmission ECUs according to community reports",
+      "source": "ISO 15765-4 OBD-II physical address of ECU #2. Community data only shows that 7E1 answers tester-present on some Toyota platforms; it does not confirm a separate transmission ECU. Unconfirmed guess.",
       "verified": false,
       "notes": "On many Toyota models the transmission control is inside the engine ECU, so nothing answers here."
     },

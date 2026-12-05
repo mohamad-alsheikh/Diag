@@ -526,13 +526,25 @@ class ModuleClearWarningTests(unittest.TestCase):
         for lang in ("en", "ar"):
             tr = Translator(lang)
             note = ("warning", tr("clear.airbag_refused"))
-            for outcome in ("NRC:22", "NRC:31", "NO_ANSWER"):
+            for outcome in ("NRC:22", "NRC:31"):
                 body = module_clear_result_body(self.mods["airbag"], outcome,
                                                 self.reread("airbag", codes=["B0100"]), "x", tr)
                 self.assertEqual(body, [("normal", "x"), note])
             self.assertEqual(module_clear_result_body(self.mods["abs"], "NRC:22",
                                                       self.reread("abs"), "x", tr),
                              [("normal", "x")])
+
+    def test_airbag_no_answer_is_not_a_refusal(self):
+        for lang in ("en", "ar"):
+            tr = Translator(lang)
+            for fresh in (self.reread("airbag", codes=["B0100"]), None):
+                body = module_clear_result_body(self.mods["airbag"], "NO_ANSWER", fresh, "x", tr)
+                self.assertEqual(body, [("normal", "x"), ("warning", tr("clear.airbag_no_answer"))])
+                self.assertNotIn(tr("clear.airbag_refused"), [t for _, t in body])
+        en = Translator("en")("clear.airbag_no_answer")
+        self.assertIn("did not answer", en)
+        self.assertNotIn("crash", en)
+        self.assertNotIn("refuse", en)
 
     def test_airbag_ok_but_codes_still_there(self):
         for lang in ("en", "ar"):
