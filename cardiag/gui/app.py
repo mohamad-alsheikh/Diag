@@ -34,6 +34,7 @@ from ..j2534 import constants as J2534
 from ..obd import PIDS, PROTOCOLS, ObdClient, ObdCommunicationError, ObdError
 from ..presentation import (MODULE_HELP, battery_no_power, battery_text, clear_explanation,
                             codes_summary, format_value, group_dtcs, is_number, mil_text,
+                            module_clear_body, module_clear_result_body,
                             module_display_label, module_dtcs, module_label, module_row,
                             module_status_text, module_summary, pid_name, unit_name)
 from ..report import ReportError, SessionSnapshot, build_report, default_filename, write_pdf
@@ -1028,18 +1029,7 @@ class App:
 
     def _confirm_clear_module(self, obd: ObdClient, result: ModuleResult):
         tr, module = self.tr, result.module
-        engine = module.role == "engine"
-        body = [("intro", tr("clear.module_intro", module=module_display_label(module, tr))),
-                ("heading", tr("clear.erased_title")),
-                ("item", tr("clear.module_erased"))]
-        if engine:
-            body.append(("item", tr("clear.erased_readiness")))
-        body += [("item", tr("clear.module_lights")),
-                 ("heading", tr("clear.stays_title")),
-                 ("item", tr("clear.module_others"))]
-        if engine:
-            body.append(("item", tr("clear.stays_permanent")))
-        body.append(("warning", tr("clear.conditions")))
+        body = module_clear_body(module, tr)
         choice = dialogs.ask(self.root, tr, tr("clear.module_title"), body,
                              [("clear", tr("clear.confirm")), ("cancel", tr("dialog.cancel"))],
                              icon="warning", default="cancel", cancel="cancel", width=78)
@@ -1062,7 +1052,8 @@ class App:
             self._show_modules()
             line = tr("clear.result_line", module=module_display_label(module, tr),
                       result=clear_result_text(outcome, tr))
-            dialogs.message(self.root, tr, tr("clear.result_title"), [("normal", line)])
+            dialogs.message(self.root, tr, tr("clear.result_title"),
+                            module_clear_result_body(module, outcome, line, tr))
         self.worker.submit(job, ok, self._clear_failed)
 
     # ================================================================== live data

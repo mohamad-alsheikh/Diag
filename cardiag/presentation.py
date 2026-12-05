@@ -153,6 +153,35 @@ def module_dtcs(results) -> list:
     return [d for r in results for d in r.dtcs]
 
 
+def module_clear_body(module, tr: Translator) -> list[tuple[str, str]]:
+    """(style, text) lines of the 'clear this module's codes' confirmation.
+    The engine adds the readiness / permanent-code items; the airbag (SRS)
+    module gets a safety warning right below the introduction."""
+    engine = module.role == "engine"
+    body = [("intro", tr("clear.module_intro", module=module_display_label(module, tr)))]
+    if module.role == "airbag":
+        body.append(("warning", tr("clear.airbag_warning")))
+    body += [("heading", tr("clear.erased_title")), ("item", tr("clear.module_erased"))]
+    if engine:
+        body.append(("item", tr("clear.erased_readiness")))
+    body += [("item", tr("clear.module_lights")), ("heading", tr("clear.stays_title")),
+             ("item", tr("clear.module_others"))]
+    if engine:
+        body.append(("item", tr("clear.stays_permanent")))
+    body.append(("warning", tr("clear.conditions")))
+    return body
+
+
+def module_clear_result_body(module, outcome: str, line: str,
+                             tr: Translator) -> list[tuple[str, str]]:
+    """Result message after a module clear. 'outcome' is 'OK', 'NRC:XX' or
+    'NO_ANSWER'; an airbag module that did not clear gets an explanation."""
+    body = [("normal", line)]
+    if module.role == "airbag" and outcome != "OK":
+        body.append(("warning", tr("clear.airbag_refused")))
+    return body
+
+
 # ---------------------------------------------------------------- values
 def pid_name(pid: int, tr: Translator) -> str:
     key = f"pid.{pid:02X}"

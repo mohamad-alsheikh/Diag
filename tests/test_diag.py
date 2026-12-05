@@ -24,7 +24,8 @@ from cardiag.i18n import Translator
 from cardiag.obd import dtc as dtc_mod
 from cardiag.obd.dtc import Dtc, encode_dtc
 from cardiag.obd.pids import MonitorStatus
-from cardiag.presentation import (module_display_label, module_row, module_status_text,
+from cardiag.presentation import (module_clear_body, module_clear_result_body,
+                                  module_display_label, module_row, module_status_text,
                                   module_summary)
 from cardiag.report import SessionSnapshot, build_report, write_pdf
 from cardiag.sim import SimulatedCanBus
@@ -486,6 +487,40 @@ class ModulePresentationTests(unittest.TestCase):
         r = ModuleResult(results[0].module, ERROR, "uds", error_key="nonsense")
         tr = Translator("en")
         self.assertIn(tr("errors.module_error"), module_status_text(r, tr))
+
+
+class ModuleClearWarningTests(unittest.TestCase):
+    def setUp(self):
+        self.mods = {m.key: m for m in load_brand("toyota").modules}
+
+    def test_airbag_gets_safety_warning_in_both_languages(self):
+        for lang in ("en", "ar"):
+            tr = Translator(lang)
+            body = module_clear_body(self.mods["airbag"], tr)
+            self.assertIn(("warning", tr("clear.airbag_warning")), body)
+            self.assertEqual(body[1], ("warning", tr("clear.airbag_warning")))  # right below intro
+            for key in ("abs", "engine", "body", "transmission"):
+                texts = [t for _, t in module_clear_body(self.mods[key], tr)]
+                self.assertNotIn(tr("clear.airbag_warning"), texts)
+        self.assertIn("may NOT open", Translator("en")("clear.airbag_warning"))
+
+    def test_engine_items_only_for_engine(self):
+        tr = Translator("en")
+        engine = [t for _, t in module_clear_body(self.mods["engine"], tr)]
+        airbag = [t for _, t in module_clear_body(self.mods["airbag"], tr)]
+        for key in ("clear.erased_readiness", "clear.stays_permanent"):
+            self.assertIn(tr(key), engine)
+            self.assertNotIn(tr(key), airbag)
+
+    def test_airbag_refusal_is_explained(self):
+        for lang in ("en", "ar"):
+            tr = Translator(lang)
+            note = ("warning", tr("clear.airbag_refused"))
+            for outcome in ("NRC:22", "NRC:31", "NO_ANSWER"):
+                self.assertIn(note, module_clear_result_body(self.mods["airbag"], outcome, "x", tr))
+            self.assertEqual(module_clear_result_body(self.mods["airbag"], "OK", "x", tr),
+                             [("normal", "x")])
+            self.assertNotIn(note, module_clear_result_body(self.mods["abs"], "NRC:22", "x", tr))
 
 
 class ModuleReportTests(unittest.TestCase):
