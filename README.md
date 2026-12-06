@@ -35,9 +35,15 @@ py -3.12-32 -m pip install -r requirements.txt
 The window itself uses tkinter, which comes with Python. The PDF uses the Arial
 font already in Windows (`C:\Windows\Fonts`); no font is copied into the project.
 
-> `python-bidi` is pinned to 0.4.2 on purpose. Newer versions include a compiled
-> DLL that Windows Application Control blocked on this laptop
-> ("DLL load failed … Application Control policy has blocked this file").
+> Two packages are pinned on purpose, because Windows Application Control
+> blocked compiled files on this laptop
+> ("DLL load failed … Application Control policy has blocked this file"):
+> * `python-bidi` stays at 0.4.2. Newer versions include a compiled DLL.
+> * `fonttools` (used by the PDF) is installed as its pure-Python version. The
+>   normal Windows version has compiled files.
+>
+> If you installed the packages before this change, run the install command
+> above again.
 
 ### b) The cable driver
 You need a **J2534 (version 04.04) cable with CAN support** and its **32-bit

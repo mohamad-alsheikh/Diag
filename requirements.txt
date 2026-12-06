@@ -4,3 +4,7 @@ arabic-reshaper==3.1.0
 # 0.4.2 is pure Python. Newer versions (0.5+) ship a compiled DLL that Windows
 # Smart App Control / Application Control may block.
 python-bidi==0.4.2
+# fpdf2 needs fontTools. Its normal Windows wheel has compiled .pyd files, and
+# Windows Application Control blocked one (bezierTools) on this laptop. This is
+# the pure-Python wheel of the same version, checked by its sha256 hash.
+fonttools @ https://files.pythonhosted.org/packages/43/ef/3575cacafe63d7d78b639e815bb3637cd0a66c6365efc5aed636a92cdb12/fonttools-4.69.1-py3-none-any.whl#sha256=20e9dfac71694d9eeae48bb53c877bdf43b914794d69a769940728a1929cc835
