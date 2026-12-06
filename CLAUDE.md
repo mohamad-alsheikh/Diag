@@ -1,11 +1,40 @@
 # CarDiag – instructions for coding agents
 
 CarDiag is a Windows desktop tool for reading car diagnostics through a J2534
-pass-thru cable (Tactrix OpenPort 2.0 today). It reads OBD2 codes, live data, VIN
-and module codes (UDS / KWP2000 on CAN), and writes a PDF report. The UI is
-Arabic (default) and English, written in tkinter. The README has the
-user-facing details and the layer diagram. This file covers what an agent needs
-to work safely and avoid surprises.
+pass-thru cable. It is designed for any J2534 04.04 cable with CAN support and
+a 32-bit driver. No real cable has been tested yet: the cable is not bought,
+and the likely target is a TOPDON RLink. Nothing in the code may be specific to
+one vendor. It reads OBD2 codes, live data, VIN and module codes (UDS / KWP2000 on
+CAN), and writes a PDF report. The UI is Arabic (default) and English, written
+in tkinter. The README has the user-facing details and the layer diagram. This
+file covers what an agent needs to work safely and avoid surprises.
+
+## Scope
+
+- Cars from about 2010 onward, **CAN only**.
+- Don't add K-Line, KWP2000 over K-Line or J1850.
+- DoIP and CAN FD come later (see the roadmap).
+- The first brand is Toyota, for the Oman market.
+
+## Roadmap
+
+1. Stability – done.
+2. Real-car test – waiting for the cable.
+3. Usability – done.
+4. UDS module scan – done.
+5. Trusted repair-info database.
+6. AI-guided troubleshooting.
+7. DoIP and CAN FD.
+
+Later, as their own phases:
+
+- **Active tests** (0x2F, and selected 0x31 routines). They need a per-module
+  allow-list, an engine-off check, a time limit, a stop button, and a return to
+  default when the cable disconnects. Until that phase starts, the safety rules
+  below keep these services blocked.
+- **Programming, coding and security access** come last, if ever.
+
+Never start a phase unless the user asks for it.
 
 ## Commands
 
@@ -32,16 +61,27 @@ py -3.12-32 run_gui.py                               # GUI; pick "Simulator" to 
 This tool is connected to real cars. A wrong request can unlock, reset or
 reprogram a module.
 
-1. **Read-only, enforced in one place.** Every module request passes
-   `cardiag/diag/services.py` → `check()`. Never send a diagnostic request that
-   bypasses it, and never add a service or sub-function to `ALLOWED` without the
-   user explicitly asking for that service. Write, program, reset, unlock, routine
-   and I/O control services (0x11, 0x27, 0x2E, 0x2F, 0x31, 0x34, 0x36, 0x3D, 0x85, …)
-   stay blocked. Programming session (UDS 10 02) stays blocked.
-2. **Clearing codes always needs confirmation.** `allow_clear=True` is passed
-   only after the user confirms the dialog, and only after the battery check
-   (warn below 12.0 V or when the voltage is unknown). Keep the extra airbag/SRS
-   warning and explanations for any new clear path.
+1. **Read-only.** There are two request paths, guarded differently:
+   - **Module requests (UDS / KWP2000 on CAN)** in `cardiag/diag/` all pass
+     `cardiag/diag/services.py` → `check()`. Never send a module request that
+     bypasses it, and never add a service or sub-function to `ALLOWED` without
+     the user explicitly asking for that service. Write, program, reset, unlock,
+     routine and I/O control services (0x11, 0x27, 0x2E, 0x2F, 0x31, 0x34, 0x36,
+     0x3D, 0x85, …) stay blocked. Programming session (UDS 10 02) stays blocked.
+   - **OBD2 requests (SAE J1979)** in `cardiag/obd/client.py` do **not** go
+     through `check()`. The client sends only fixed, read-only modes (01, 03, 07,
+     09, 0A) plus Mode 04 (clear) in `clear_dtcs()`. Don't add other modes or
+     free-form requests there.
+2. **Clearing codes always needs confirmation.** Both clear paths start in
+   `gui/app.py` `clear_codes()`: first the battery check (warn below 12.0 V or
+   when the voltage is unknown), then a confirmation dialog.
+   - OBD2 clear: `ObdClient.clear_dtcs()` (Mode 04) is called only after that
+     dialog. It has no `check()` guard of its own, so never call it from
+     anywhere else.
+   - Module clear: `allow_clear=True` is passed to `check()` only after the
+     user confirms the module dialog (`module_clear_body`). Keep the extra
+     airbag/SRS warning and explanations.
+   Any new clear path needs the same battery check, dialog and explanations.
 3. **`verified` means "confirmed on a real car with this program".** In
    `cardiag/data/brands/*.json` every module and data identifier needs `source`
    and `verified`. New entries are `"verified": false`. Only set `true` when the
@@ -54,6 +94,8 @@ reprogram a module.
    files (ODX/PDX/CBF/…). `.gitignore` already blocks them; don't weaken it.
 
 ## Architecture in one breath
+
+Paths in this section are relative to `cardiag/`.
 
 `gui/` → `obd/client.py` (OBD2) or `diag/` (module scan) → `transport/isotp.py`
 (our own ISO-TP) → `transport/can_bus.py` → `transport/j2534_bus.py` →
