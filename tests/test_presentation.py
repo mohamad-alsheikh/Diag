@@ -60,7 +60,8 @@ class DescriptionFallbackTests(unittest.TestCase):
         self.assertTrue(text.strip())
 
     def test_unknown_generic_code_says_so(self):
-        text, status = dtc_description("P0999", EN)
+        self.assertNotIn("P2999", dtc_mod.descriptions("en"))   # not in any data file
+        text, status = dtc_description("P2999", EN)
         self.assertEqual(status, dtc_mod.UNKNOWN)
         self.assertEqual(text, EN("codes.desc_unknown"))
 
