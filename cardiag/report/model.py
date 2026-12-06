@@ -12,8 +12,10 @@ from datetime import datetime
 from .. import __version__
 from ..i18n import Translator
 from ..obd.pids import PIDS
-from ..presentation import (KindGroup, battery_no_power, battery_text, format_value,
-                            group_dtcs, mil_text, pid_name, unit_name)
+from ..diag import MODULE_KINDS
+from ..presentation import (MODULE_HELP, KindGroup, battery_no_power, battery_text,
+                            format_value, group_dtcs, mil_text, module_display_label,
+                            module_dtcs, module_row, pid_name, unit_name)
 
 
 @dataclass
@@ -28,6 +30,8 @@ class SessionSnapshot:
     dtcs: list | None = None                # None = codes were not read
     live: dict[int, object] | None = None   # pid -> decoded value
     live_time: datetime | None = None
+    brand: object = None                    # diag.Brand used for the module scan
+    modules: list | None = None             # diag.ModuleResult list; None = not scanned
 
 
 @dataclass
@@ -53,6 +57,16 @@ class ReportData:
     page_label: str                         # contains {page}
     vin_included: bool
     battery_warning: str | None = None      # shown in red under the vehicle fields
+    # module scan (UDS / KWP); module_rows is empty when no scan was made
+    scan_title: str = ""
+    scan_note: str | None = None
+    scan_legend: str = ""
+    module_headers: tuple = ()
+    module_rows: list[tuple[str, ...]] = field(default_factory=list)
+    module_rows_answered: list[bool] = field(default_factory=list)
+    module_codes_title: str = ""
+    module_codes_note: str | None = None
+    module_code_groups: list[KindGroup] = field(default_factory=list)
 
 def build_report(snapshot: SessionSnapshot, tr: Translator, include_vin: bool,
                  now: datetime | None = None) -> ReportData:
@@ -93,7 +107,7 @@ def build_report(snapshot: SessionSnapshot, tr: Translator, include_vin: bool,
     else:
         live_note = tr("report.no_live")
 
-    return ReportData(
+    report = ReportData(
         lang=tr.lang,
         rtl=tr.rtl,
         title=tr("report.title"),
@@ -117,6 +131,37 @@ def build_report(snapshot: SessionSnapshot, tr: Translator, include_vin: bool,
         battery_warning=(tr("report.battery_no_power", voltage=f"{snapshot.battery:.2f}")
                          if battery_no_power(snapshot.battery) else None),
     )
+    _add_modules(report, snapshot, tr)
+    return report
+
+
+def _add_modules(report: ReportData, snapshot: SessionSnapshot, tr: Translator) -> None:
+    brand = snapshot.brand
+    report.scan_title = tr("report.scan_title", brand=brand.name(tr.lang) if brand else "-")
+    report.scan_legend = tr("modules.legend")
+    report.module_codes_title = tr("report.module_codes")
+    if snapshot.modules is None:
+        report.scan_note = tr("report.modules_not_scanned")
+        return
+    report.module_headers = (tr("modules.col_name"), tr("report.col_address"),
+                             tr("report.col_protocol"), tr("report.col_status"),
+                             tr("report.col_codes"), tr("report.col_data"))
+    for r in snapshot.modules:
+        report.module_rows.append(module_row(r, tr))
+        report.module_rows_answered.append(r.answered)
+    by_uid = {r.module.uid: r.module for r in snapshot.modules}
+
+    def label_for(uid):
+        m = by_uid.get(uid)
+        return module_display_label(m, tr) if m else f"[{uid:X}]"
+
+    dtcs = module_dtcs(snapshot.modules)
+    if dtcs:
+        report.module_code_groups = [
+            g for g in group_dtcs(dtcs, tr, label_for, kinds=MODULE_KINDS, help_prefix=MODULE_HELP,
+                                  title_prefix="modules.group_title.") if g.count]
+    else:
+        report.module_codes_note = tr("report.no_module_codes")
 
 
 def default_filename(now: datetime | None = None) -> str:

@@ -85,7 +85,16 @@ class CanBus:
     def battery_voltage(self) -> float | None:
         return None
 
+    def add_rx_filters(self, filters: list[RxFilter]):
+        """Let more reply IDs through on the open bus (module scan: 7B8, 788 ...).
+        A filter that an earlier one already covers is skipped."""
+        if not self.is_open:
+            raise RuntimeError("Bus is not open")
+        self._add_filters(filters)
+
     # -- to implement --
+    def _add_filters(self, filters: list[RxFilter]):
+        """Default: the bus passes everything (the simulator)."""
     def _open(self, bitrate: int, extended: bool, filters: list[RxFilter]):
         raise NotImplementedError
 

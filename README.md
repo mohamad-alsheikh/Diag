@@ -74,6 +74,15 @@ In the window, choose **Simulator (no car needed)** and click **Connect**.
 * **Clear codes…** first checks the battery (warns below 12.0 V or if unknown), then
   explains what will be erased (codes, freeze frame data, readiness monitors) and
   that permanent codes stay until the car confirms the repair.
+* **Modules** tab (Toyota / Lexus for now): **Scan modules** asks every module in
+  the brand file (engine, transmission, ABS, airbag, body, cluster) whether it is
+  there, finds out whether it speaks UDS or "KWP2000 on CAN", and reads its fault
+  codes (stored, pending, history) and identification. A module that does not
+  answer is shown in grey: not every car has every module. Addresses that have
+  not been confirmed on a real car are marked **Unverified** (yellow rows).
+  **Clear this module's codes…** uses the same battery check and confirmation as
+  the OBD2 clear, and only touches the selected module. Module codes are also in
+  the PDF report.
 
 ## 3. First test on a real car
 
@@ -119,7 +128,14 @@ diag/
 │  │  ├─ client.py            OBD2 modes 01, 03, 04, 07, 09, 0A + auto detect
 │  │  ├─ pids.py              live data formulas (RPM, temps, trims, ...)
 │  │  └─ dtc.py               fault code decoding + descriptions
+│  ├─ diag/                   module scan (UDS and KWP2000 on CAN), read-only
+│  │  ├─ services.py          the ONLY services allowed to be sent (whitelist)
+│  │  ├─ brands.py            loads and checks the brand files
+│  │  ├─ client.py            one module: detect protocol, codes, identification
+│  │  └─ scan.py              scan all modules of a brand, clear one module
 │  ├─ data/dtc/<lang>/*.json  fault code descriptions, English and Arabic
+│  ├─ data/brands/*.json      module addresses, names (ar/en), data identifiers,
+│  │                          each with its source and verified true/false
 │  ├─ i18n/                   ar.json, en.json + right-to-left text helpers
 │  ├─ presentation.py         code grouping, value formatting (no window needed)
 │  ├─ report/                 session report: model.py (content), pdf.py (drawing)
@@ -134,8 +150,11 @@ diag/
 
 How the layers fit together:
 `GUI → OBD client → ISO-TP → CAN bus → J2534 DLL → cable → car`.
-Phase 2 (UDS) plugs in next to the OBD client and reuses ISO-TP and CAN unchanged.
-DoIP (later) will be another transport under the same UDS layer.
+The module scan (`diag/`) sits next to the OBD client and reuses ISO-TP and CAN.
+ISO-TP also supports "extended addressing" (one address byte in front of every
+frame, used by Toyota body modules on 750/758). CAN FD is not implemented yet;
+`Addressing.frame_len` is where it will plug in. DoIP (later) will be another
+transport under the same layer.
 
 ## 5. Design choices
 
@@ -146,7 +165,15 @@ DoIP (later) will be another transport under the same UDS layer.
   hard-coded. A CarDAQ Plus 3 will appear in the list automatically once its
   driver is installed.
 * **Data files.** Fault code descriptions live in `cardiag/data/dtc/<lang>/`.
-  Brand files can be added there later without changing code.
+  Brand module data lives in `cardiag/data/brands/<brand>.json`. Every module and
+  data identifier must give its `source` and `verified` (true/false), or the
+  file is refused. Unverified entries are labelled as such in the window and PDF.
+* **Read-only, enforced in one place.** Every request to a module passes
+  `diag/services.py`. Allowed: session control (default / extended only),
+  tester present, read codes, read data / identification, and clear codes
+  (only after the user's confirmation). Everything that writes, programs,
+  resets, unlocks or controls the car (0x27, 0x2E, 0x31, 0x34, 0x36, 0x11, …)
+  is refused before anything is sent.
 * **Right-to-left on Windows.** Tk draws text left-to-right unless told otherwise,
   so each Arabic line is wrapped in invisible direction marks, and long texts
   are line-broken by the program (Tk's own wrapping loses the marks). Layouts,
