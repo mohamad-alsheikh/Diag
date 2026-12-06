@@ -144,9 +144,12 @@ Paths in this section are relative to `cardiag/`.
 ## Dependencies and platform
 
 - Windows only, 32-bit Python 3.12. tkinter is from the standard library.
-- Only three packages, all pinned, all for the PDF (`requirements.txt`).
+- Only three packages, all pinned, all for the PDF (`requirements.txt`), plus
+  fpdf2's `fonttools`, pinned to its pure-Python wheel.
   **`python-bidi` stays at 0.4.2:** newer versions ship a compiled DLL that
-  Windows Application Control blocks on the target laptop. Prefer the standard
+  Windows Application Control blocks on the target laptop. The normal Windows
+  `fonttools` wheel has compiled `.pyd` files that were blocked too.
+  `tests/test_dependencies.py` checks both. Prefer the standard
   library over new dependencies, and ask before adding one. Any new package must
   be pure Python or proven to load on that machine.
 - The PDF uses Arial from `C:\Windows\Fonts`. Don't bundle fonts.
