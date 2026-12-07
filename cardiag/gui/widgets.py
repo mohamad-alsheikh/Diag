@@ -18,6 +18,7 @@ KIND_COLORS = {"Stored": "#c62828", "Pending": "#ef6c00", "Permanent": "#6a1b9a"
 KIND_BG = {"Stored": "#fdecea", "Pending": "#fff3e0", "Permanent": "#f3e5f5",
            "History": "#eceff1"}
 MUTED = "#6b6b6b"
+SELECTED_BG = "#dbeafe"
 
 
 class ScrollableFrame(ttk.Frame):
@@ -53,8 +54,10 @@ class CodesView(ScrollableFrame):
 
     DESC_WIDTH = 92     # characters per line before wrapping a description
 
-    def __init__(self, parent, tr: Translator, **kw):
+    def __init__(self, parent, tr: Translator, on_select=None, **kw):
         super().__init__(parent, rtl=tr.rtl, **kw)
+        self.on_select = on_select      # called with the clicked code, or None
+        self.selected: tuple[str, tk.Frame] | None = None
         self.tr = tr
         self.rtl = tr.rtl
         self.start = "right" if self.rtl else "left"
@@ -64,6 +67,26 @@ class CodesView(ScrollableFrame):
         kw.setdefault("background", parent.cget("background"))
         kw.setdefault("justify", "right" if self.rtl else "left")
         return tk.Label(parent, text=self.tr.ui(text, width), anchor=self.anchor, **kw)
+
+    def clear(self):
+        super().clear()
+        self.select(None, None)
+
+    def select(self, code: str | None, line: tk.Frame | None):
+        """Mark one code row as selected (a click on it), or none."""
+        if self.selected and self.selected[1].winfo_exists():
+            self._paint(self.selected[1], "#ffffff")
+        self.selected = (code, line) if code and line else None
+        if self.selected:
+            self._paint(line, SELECTED_BG)
+        if self.on_select:
+            self.on_select(code if self.selected else None)
+
+    @staticmethod
+    def _paint(line: tk.Frame, color: str):
+        line.configure(background=color)
+        for child in line.winfo_children():
+            child.configure(background=color)
 
     def show_message(self, text: str, intro: list[tuple[str, str]] | None = None):
         self.show_groups([], intro)
@@ -113,6 +136,10 @@ class CodesView(ScrollableFrame):
                                 font=("Segoe UI", 10, "" if known else "italic"),
                                 foreground="#000000" if known else MUTED).pack(
                         side=self.start, anchor="n", padx=6)
+                    if self.on_select:
+                        for w in (line, *line.winfo_children()):
+                            w.configure(cursor="hand2")
+                            w.bind("<Button-1>", lambda e, c=row.code, ln=line: self.select(c, ln))
         tk.Frame(self.inner, background="#ffffff", height=12).pack()
 
 
