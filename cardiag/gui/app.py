@@ -16,6 +16,7 @@ import queue
 import threading
 import time
 import tkinter as tk
+import webbrowser
 from collections import deque
 from datetime import datetime
 from pathlib import Path
@@ -40,6 +41,7 @@ from ..presentation import (MODULE_HELP, battery_no_power, battery_text, clear_e
 from ..report import ReportError, SessionSnapshot, build_report, default_filename, write_pdf
 from ..settings import load_settings, save_settings
 from ..sim import SimulatedCanBus
+from ..websearch import GOOGLE, YOUTUBE, search_query, search_url, vehicle_for_search
 from . import dialogs
 from .validation import (battery_voltage_warning, clear_result_text,
                          j2534_discovery_notice, live_data_loss_check_due,
@@ -241,6 +243,8 @@ class App:
             self, "show_raw_flag", bool(self.show_raw.get())))
         self.status_var = tk.StringVar(value=self.U(self.status_text))
         self.batt_var = tk.StringVar()
+        self.search_arabic = tk.BooleanVar(value=self.settings.get("search_lang") == "ar")
+        self.search_arabic.trace_add("write", lambda *_: self._save_search_lang())
 
         self._build_connection_bar()
         ttk.Label(self.root, textvariable=self.status_var, relief="sunken", anchor=self.anchor,
@@ -352,8 +356,11 @@ class App:
         self.clear_codes_btn.pack(side=self.start, padx=6)
         self.codes_summary = tk.StringVar(value="")
         ttk.Label(top, textvariable=self.codes_summary, font=FONT_BOLD).pack(side=self.start, padx=12)
-        self.codes_view = CodesView(f, self.tr)
-        self.codes_view.pack(fill="both", expand=True, pady=(8, 0))
+        self.codes_search = self._build_search_bar(f, "codes")
+        self.codes_search["bar"].pack(fill="x", pady=(8, 0))
+        self.codes_view = CodesView(f, self.tr,
+                                    on_select=lambda c: self._code_selected("codes", c))
+        self.codes_view.pack(fill="both", expand=True, pady=(6, 0))
         return f
 
     def _build_modules_tab(self, nb):
@@ -393,10 +400,63 @@ class App:
         self.module_tree.bind("<<TreeviewSelect>>", lambda e: self._show_module_details())
         ttk.Button(left, text=self.T("modules.show_all"),
                    command=self._show_all_modules).pack(anchor=self.anchor, pady=(6, 0))
-        self.module_codes_view = CodesView(pw, self.tr)
+        lower = ttk.Frame(pw)
+        self.modules_search = self._build_search_bar(lower, "modules")
+        self.modules_search["bar"].pack(fill="x", pady=(6, 0))
+        self.module_codes_view = CodesView(lower, self.tr,
+                                           on_select=lambda c: self._code_selected("modules", c))
+        self.module_codes_view.pack(fill="both", expand=True, pady=(6, 0))
         pw.add(left, weight=0)
-        pw.add(self.module_codes_view, weight=1)
+        pw.add(lower, weight=1)
         return f
+
+    # ---------------------------------------------------------------- web search
+    def _build_search_bar(self, parent, tab: str) -> dict:
+        """'Search Google' / 'Search YouTube' for the code clicked in a code list."""
+        bar = ttk.Frame(parent)
+        code_var = tk.StringVar(value=self.U(self.tr("search.pick_code")))
+        google = ttk.Button(bar, text=self.T("search.google"), state="disabled",
+                            command=lambda: self._web_search(tab, GOOGLE))
+        youtube = ttk.Button(bar, text=self.T("search.youtube"), state="disabled",
+                             command=lambda: self._web_search(tab, YOUTUBE))
+        ttk.Label(bar, textvariable=code_var, font=FONT, foreground=MUTED).pack(side=self.start)
+        google.pack(side=self.start, padx=(12, 0) if not self.rtl else (0, 12))
+        youtube.pack(side=self.start, padx=6)
+        ttk.Checkbutton(bar, text=self.T("search.in_arabic"),
+                        variable=self.search_arabic).pack(side=self.start, padx=6)
+        return {"bar": bar, "code": None, "code_var": code_var, "buttons": (google, youtube)}
+
+    def _search_parts(self, tab: str) -> dict:
+        return self.codes_search if tab == "codes" else self.modules_search
+
+    def _code_selected(self, tab: str, code: str | None):
+        parts = self._search_parts(tab)
+        parts["code"] = code
+        parts["code_var"].set(self.U(self.tr("search.selected", code=code) if code
+                                     else self.tr("search.pick_code")))
+        for b in parts["buttons"]:
+            b.configure(state="normal" if code else "disabled")
+
+    def _web_search(self, tab: str, site: str):
+        code = self._search_parts(tab)["code"]
+        if not code:
+            return
+        # module codes are read with the brand file, so it may give the make;
+        # OBD2 codes can come from any car, so only the VIN is used there
+        vehicle = vehicle_for_search(self.info.get("vin"),
+                                     self.brand if tab == "modules" else None)
+        lang = "ar" if self.search_arabic.get() else "en"
+        url = search_url(site, search_query(code, vehicle, lang), lang)
+        log.info("Web search for %s on %s", code.split("-")[0], site)
+        try:
+            webbrowser.open(url)
+        except Exception:
+            log.exception("Could not open the web browser")
+            self._set_status(self.tr("search.browser_failed"))
+
+    def _save_search_lang(self):
+        self.settings["search_lang"] = "ar" if self.search_arabic.get() else "en"
+        save_settings(self.settings)
 
     def _build_live_tab(self, nb):
         f = ttk.Frame(nb, padding=8)

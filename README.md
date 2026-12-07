@@ -79,6 +79,14 @@ In the window, choose **Simulator (no car needed)** and click **Connect**.
   Arabic titles use one fixed word for each term (see `glossary_ar.json`). For a
   code with only English text, the Arabic window shows the English text with a
   note.
+* **Search a code online:** click a code (in **Fault codes** or **Modules**),
+  then **Search Google** or **Search YouTube**. Your web browser opens with
+  the code and the car's make and model year, for example
+  `P0171 Toyota 2015`. The make and year come from the VIN (for now the
+  program knows Toyota and Lexus VINs). In **Modules**, the brand data gives
+  the make if the VIN does not. If the make is unknown, the search uses the
+  code and its English title. Tick
+  **Search in Arabic** to search in Arabic. The VIN itself is never sent.
 * **Live data:** pick values on the side list, click **Start**. The table shows
   value, unit, min and max. Choose one or two values under the table to draw them
   on the graph (last 60 seconds). The cycle interval is 0.2 s minimum by default;
@@ -157,6 +165,7 @@ diag/
 │  ├─ presentation.py         code grouping, value formatting (no window needed)
 │  ├─ report/                 session report: model.py (content), pdf.py (drawing)
 │  ├─ settings.py             remembered choices (language, report folder)
+│  ├─ websearch.py            search text and Google / YouTube link for a code
 │  ├─ sim/vehicle.py          pretend car for testing at the desk
 │  ├─ gui/                    the window: app.py, widgets.py, dialogs.py
 │  ├─ probe.py                command-line test tool
