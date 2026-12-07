@@ -15,7 +15,9 @@ REQUESTED = ("Toyota", "Lexus", "Nissan", "Infiniti", "Mitsubishi", "Honda", "Ma
              "Kia", "Genesis", "Mercedes-Benz", "BMW", "Audi", "Volkswagen", "Porsche",
              "Land Rover", "Jaguar", "Ford", "Chevrolet", "GMC", "Cadillac", "Dodge", "Jeep",
              "Chrysler", "Suzuki", "Isuzu", "Subaru", "Peugeot", "Renault", "Volvo", "MG",
-             "Chery", "Geely", "Haval", "Changan", "Tesla")
+             "Chery", "Geely", "Haval", "Changan")
+# brands that sell only electric cars: no OBD2, so they are not listed
+ELECTRIC_ONLY = ("tesla", "byd", "polestar", "lucid", "rivian", "zeekr", "avatr", "voyah")
 
 
 def keys(entries):
@@ -30,6 +32,13 @@ class BrandIndexFileTests(unittest.TestCase):
         names = {e.name("en") for e in self.entries}
         self.assertEqual([b for b in REQUESTED if b not in names], [])
         self.assertGreater(len(self.entries), len(REQUESTED))
+
+    def test_electric_only_brands_are_not_listed(self):
+        self.assertEqual([e.key for e in self.entries if e.key in ELECTRIC_ONLY], [])
+        names = {bi.normalize(e.name("en")) for e in self.entries}
+        self.assertFalse(names & set(ELECTRIC_ONLY))
+        self.assertEqual(bi.filter_brands(self.entries, "tesla"), [])
+        self.assertEqual(bi.filter_brands(self.entries, "تسلا"), [])
 
     def test_names_in_both_languages(self):
         for e in self.entries:

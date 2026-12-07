@@ -71,7 +71,8 @@ py -3.12-32 run_gui.py
 The first screen asks for the car brand. Pick **Toyota** (or any brand), then
 choose **Simulator (no car needed)** and click **Connect**.
 
-* **Brand screen:** all common brands in Oman and the GCC, names only. Type in
+* **Brand screen:** all common brands in Oman and the GCC, names only. Brands
+  that sell only electric cars (e.g. Tesla, BYD) are not listed. Type in
   the search box (Arabic or English) to filter them; Enter opens the first one.
   * **Toyota** has full support: the app opens as usual, with the **Modules** tab.
   * Any other brand, and the **Generic OBD2** tile, open in generic OBD2 mode:
