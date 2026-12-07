@@ -131,6 +131,24 @@ class ArabicTranslationTests(unittest.TestCase):
         bad = [c for c, t in self.ar.items() if any(w in t for w in old)]
         self.assertEqual(bad, [])
 
+    def test_live_data_and_module_names_use_glossary_words(self):
+        # Live-data names (pid.*), OBD2 module names (ecu.*) and brand module
+        # names sit next to the fault code titles, so they use the same words.
+        with open(DTC_DIR / "glossary_ar.json", encoding="utf-8") as f:
+            terms = json.load(f)["terms"]
+        old = [v["old"] for k, v in terms.items()
+               if not k.startswith("_") and v.get("old") and "..." not in v["old"]]
+        root = DTC_DIR.parent.parent
+        with open(root / "i18n" / "ar.json", encoding="utf-8") as f:
+            names = {k: v for k, v in json.load(f).items() if k.startswith(("pid.", "ecu."))}
+        for path in sorted((root / "data" / "brands").glob("*.json")):
+            with open(path, encoding="utf-8") as f:
+                for module in json.load(f)["modules"]:
+                    names[f"{path.stem}:{module['name']['en']}"] = module["name"]["ar"]
+        self.assertGreater(len(names), 50)
+        bad = [f"{k}: {t}" for k, t in names.items() if any(w in t for w in old)]
+        self.assertEqual(bad, [])
+
     def test_no_repeated_words(self):
         # e.g. "الدائرة الثانوية للكويل I - دائرة" or "موتور الدفع A A".
         repeated = [c for c, t in self.ar.items()
