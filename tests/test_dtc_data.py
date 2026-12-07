@@ -52,7 +52,78 @@ class ObdexDataTests(unittest.TestCase):
                          ("Right Front Wheel Speed Sensor Supply", dtc_mod.KNOWN))
         self.assertEqual(dtc_mod.lookup("B0001-12", "en")[0], self.obdex["B0001"])
 
-    def test_obdex_code_in_arabic_is_english_only(self):
+    def test_obdex_code_has_arabic_text(self):
         text, status = dtc_mod.lookup("C0035", "ar")
-        self.assertEqual(status, dtc_mod.ENGLISH_ONLY)
-        self.assertEqual(text, self.obdex["C0035"])
+        self.assertEqual(status, dtc_mod.KNOWN)
+        self.assertEqual(text, load("ar", "obdex_generic.json")["C0035"])
+
+
+def merged(lang: str) -> dict:
+    out = {}
+    for path in sorted((DTC_DIR / lang).glob("*.json")):
+        with open(path, encoding="utf-8") as f:
+            out.update({k: v for k, v in json.load(f).items() if not k.startswith("_")})
+    return out
+
+
+class ArabicTranslationTests(unittest.TestCase):
+    """Every English code has an Arabic title that uses the glossary words."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.en = merged("en")
+        cls.ar = merged("ar")
+        with open(DTC_DIR / "glossary_ar.json", encoding="utf-8") as f:
+            glossary = json.load(f)
+        cls.terms = {k: v["ar"] for k, v in glossary["terms"].items() if not k.startswith("_")}
+        cls.latin = glossary["keep_latin"]
+        cls.term_re = re.compile(r"(?<![A-Za-z0-9])(" + "|".join(
+            re.escape(t) for t in sorted(cls.terms, key=len, reverse=True))
+            + r")(?![A-Za-z0-9])", re.I)
+        cls.latin_re = re.compile(r"(?<![A-Za-z0-9])(" + "|".join(
+            re.escape(t) for t in sorted(cls.latin, key=len, reverse=True))
+            + r")(?![A-Za-z0-9])")
+
+    @staticmethod
+    def norm(text: str) -> str:
+        """Ignore diacritics, tatweel, hamza on alif and the article (ال)."""
+        text = re.sub("[ً-ْـ]", "", text)
+        text = re.sub(r"(?<![\w؀-ۿ])(?:وال|بال|فال|كال|لل|ال)(?=[؀-ۿ]{2,})",
+                      "", text)
+        return text.replace("أ", "ا").replace("إ", "ا")
+
+    def test_glossary_entries_have_arabic(self):
+        self.assertGreater(len(self.terms), 250)
+        for term, ar in self.terms.items():
+            self.assertTrue(ar.strip(), term)
+
+    def test_every_english_code_has_arabic(self):
+        self.assertGreater(len(self.en), 9500)
+        self.assertEqual(sorted(set(self.en) - set(self.ar)), [])
+        self.assertEqual(sorted(set(self.ar) - set(self.en)), [])
+
+    def test_arabic_titles_use_glossary_terms(self):
+        bad = []
+        for code, english in self.en.items():
+            arabic = self.ar[code]
+            plain = self.norm(arabic)
+            lookup = {k.lower(): k for k in self.terms}
+            for m in self.term_re.finditer(english):
+                if m.group(1) in self.latin:
+                    continue        # e.g. "AIR" stays in Latin letters
+                term = lookup[m.group(1).lower()]
+                if self.norm(self.terms[term]) not in plain and term not in arabic:
+                    bad.append(f"{code}: {term!r} -> {self.terms[term]!r}")
+            for m in self.latin_re.finditer(english):
+                if m.group(1) not in arabic:
+                    bad.append(f"{code}: keep {m.group(1)!r} in Latin letters")
+            if re.search(r"\{\d\}|~", arabic):
+                bad.append(f"{code}: unfilled placeholder")
+        self.assertEqual(bad[:20], [], f"{len(bad)} titles break the glossary")
+
+    def test_old_words_are_gone(self):
+        # Words the first 162 Arabic titles used before the glossary.
+        old = ["المجموعة", "الأسطوانة", "الخانق", "عمود المرفق", "ناقل الحركة",
+               "المحول الحفاز", "تخطي إشعال", "فقدان الاتصال", "مجرى الوقود"]
+        bad = [c for c, t in self.ar.items() if any(w in t for w in old)]
+        self.assertEqual(bad, [])

@@ -5,7 +5,7 @@
  "keep_latin": [
   "O2", "HO2S", "EGR", "EVAP", "ABS", "CAN", "TCM", "ECM", "PCM", "ECM/PCM", "BCM", "HVAC", "MIL", "SCR", "NOx", "NH3",
   "PCV", "TPMS", "RPM", "TCS", "MAP", "MAF", "VIN", "LIDAR", "PTO", "DC/DC", "DC/AC", "AC/DC", "AC/AC", "PWM", "KAM", "RAM",
-  "ROM", "EEPROM", "NVRAM", "USB", "IPC", "DPF", "DEF", "IMT", "AFCM", "BSCM", "EBCM", "EBBC", "V2X", "PRNDL", "VSS", "HC", "4WD", "AWD"
+  "ROM", "EEPROM", "NVRAM", "USB", "IPC", "DPF", "DEF", "IMT", "AFCM", "BSCM", "EBCM", "EBBC", "V2X", "PRNDL", "VSS", "HC", "4WD", "AWD", "AIR"
  ],
  "terms": {
   "_conditions (what is wrong)": "----------------------------------------------------------------",
@@ -295,6 +295,37 @@
   "Left": {"ar": "يسار"},
   "Right": {"ar": "يمين"},
   "Upstream": {"ar": "قبل"},
-  "Downstream": {"ar": "بعد"}
+  "Downstream": {"ar": "بعد"},
+  "_compound terms (added while translating, so a longer phrase keeps one meaning)": "----------------------------------------------------------------",
+  "Circuit Driver": {"ar": "مشغل الدائرة (Driver)"},
+  "Open Request": {"ar": "طلب فتح"},
+  "Circuit Low Input": {"ar": "جهد الدائرة منخفض"},
+  "Circuit High Input": {"ar": "جهد الدائرة مرتفع"},
+  "Cruise Control": {"ar": "مثبت السرعة"},
+  "Circuit Performance/Stuck Off": {"ar": "خلل في الأداء أو عالق على الإيقاف"},
+  "Circuit Performance or Stuck Off": {"ar": "خلل في الأداء أو عالق على الإيقاف"},
+  "Gear Lever": {"ar": "عصا القير"},
+  "Four Wheel Drive": {"ar": "الدفع الرباعي"},
+  "Traction Control": {"ar": "ثبات الجر"},
+  "Too Short": {"ar": "قصير جدًا"},
+  "Too Long": {"ar": "طويل جدًا"},
+  "Injector Driver": {"ar": "مشغل البخاخ (Driver)"},
+  "Pump Driver": {"ar": "مشغل الطرمبة (Driver)"},
+  "Output Driver": {"ar": "مشغل الخرج (Driver)"},
+  "Pump A Driver": {"ar": "مشغل الطرمبة (Driver)"},
+  "Pump B Driver": {"ar": "مشغل الطرمبة (Driver)"},
+  "Differential Pressure": {"ar": "فرق الضغط"},
+  "Driver Current/Temperature": {"ar": "تيار/حرارة المشغل (Driver)"},
+  "Control Driver": {"ar": "مشغل التحكم (Driver)"},
+  "Heater Driver": {"ar": "مشغل السخان (Driver)"},
+  "Motor Driver": {"ar": "مشغل الموتور (Driver)"},
+  "Park Lock": {"ar": "قفل وضع الركن"},
+  "Air Bag": {"ar": "إيرباق"},
+  "Wiper Park": {"ar": "الوضع الثابت للمساحة"},
+  "Steering Wheel": {"ar": "سكان التوجيه"},
+  "Regeneration Torque": {"ar": "عزم الشحن العكسي (Regeneration)"},
+  "Power Driver": {"ar": "مشغل الطاقة (Driver)"},
+  "Park Brake": {"ar": "فرامل اليد"},
+  "Lighting Driver": {"ar": "مشغل الإضاءة (Driver)"}
  }
 }

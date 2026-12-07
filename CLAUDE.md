@@ -139,9 +139,15 @@ Paths in this section are relative to `cardiag/`.
 - Fault-code descriptions live in `cardiag/data/dtc/<lang>/*.json`. Brand module
   names in the brand files have `en` and `ar`. `en/obdex_generic.json` is
   imported from OBDex (CC0) and records its `_source` and `_license`; don't edit
-  it by hand. Our own wording, and every Arabic text, goes in `generic_sae.json`,
-  and a code there is left out of the OBDex file (a test checks that they don't
-  overlap). Any new imported DTC file must record `_source` and `_license`.
+  it by hand. Our own English wording goes in `en/generic_sae.json`, and a code
+  there is left out of the OBDex file (a test checks that they don't overlap).
+  Any new imported DTC file must record `_source` and `_license`.
+- Every English code needs an Arabic title in `ar/` (`ar/generic_sae.json` for our
+  codes, `ar/obdex_generic.json` for the OBDex ones). Arabic titles use the fixed
+  terms in `cardiag/data/dtc/glossary_ar.json` (one Arabic word per English term,
+  abbreviations such as EVAP and ECM kept in Latin letters). A test checks every
+  title against it. Don't change a glossary term without the user's approval; if
+  a new title needs a longer phrase, add a compound term and tell the user.
 - User-facing errors are translated and must not show raw exception text
   (see `LocalizedErrorTests`).
 
