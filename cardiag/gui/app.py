@@ -39,6 +39,10 @@ from ..presentation import (MODULE_HELP, battery_no_power, battery_text, clear_e
                             module_clear_body, module_clear_result_body,
                             module_display_label, module_dtcs, module_label, module_row,
                             module_status_text, module_summary, pid_name, unit_name)
+from ..quickscan import (BUSY_STATES, COMPLETE, CONNECTED, CONNECTING, DISCONNECTED, FAILED,
+                         IDENTIFY, IDENTIFYING, MODULES, PARTIAL, SCANNING, SYS_ERROR,
+                         SYS_FAULTS, SYS_NO_ANSWER, SYS_OK, SessionStatus, build_summary,
+                         run_quick_scan, scan_outcome, status_texts)
 from ..report import ReportError, SessionSnapshot, build_report, default_filename, write_pdf
 from ..settings import load_settings, save_settings
 from ..sim import SimulatedCanBus
@@ -151,6 +155,11 @@ class App:
         self.scan_stop = threading.Event()
         self.selected_module_uid: int | None = None
 
+        # Quick Scan and the session status bar
+        self.session = SessionStatus(DISCONNECTED)
+        self.quick_running = False
+        self.obd_error_key: str | None = None    # why the last OBD2 code read failed
+
         # The brand screen comes first. choice is the picked brand (None for
         # Generic OBD2); brand holds its module data, only for a ready brand.
         self.screen = "home"
@@ -259,11 +268,55 @@ class App:
             return
         self._build_connection_bar()
         self._build_mode_note()
+        self._build_session_bar()
         ttk.Label(self.root, textvariable=self.status_var, relief="sunken", anchor=self.anchor,
                   padding=(8, 3), font=FONT).pack(side="bottom", fill="x")
         self._build_back_bar()
         self._build_tabs()
         self._restore_state()
+        self._set_session(self.session)
+
+    # ---------------------------------------------------------------- session bar
+    SESSION_COLORS = {
+        DISCONNECTED: ("#e5e7eb", "#374151"), CONNECTING: ("#dbeafe", "#1e40af"),
+        CONNECTED: ("#dbeafe", "#1e40af"), IDENTIFYING: ("#dbeafe", "#1e40af"),
+        SCANNING: ("#dbeafe", "#1e40af"), COMPLETE: ("#dcfce7", "#166534"),
+        PARTIAL: ("#fef3c7", "#92400e"), FAILED: ("#fee2e2", "#991b1b"),
+    }
+
+    def _build_session_bar(self):
+        """State of the session, what is happening, and what to do next."""
+        bar = tk.Frame(self.root, bg="#f8fafc", highlightthickness=1,
+                       highlightbackground="#d9dee7")
+        bar.pack(side="top", fill="x", padx=8, pady=(4, 0))
+        s, e = self.start, self.end
+        self.quick_btn = ttk.Button(bar, text=self.T("session.quick_scan"),
+                                    command=self.quick_scan, style="Accent.TButton", width=14)
+        self.quick_btn.pack(side=e, padx=(4, 8) if not self.rtl else (8, 4), pady=6)
+        self.stop_btn = ttk.Button(bar, text=self.T("session.stop"), command=self.stop_scan,
+                                   width=8)
+        self.stop_btn.pack(side=e, padx=4, pady=6)
+        self.session_chip = tk.Label(bar, font=FONT_BOLD, padx=10, pady=3)
+        self.session_chip.pack(side=s, padx=8, pady=6)
+        texts = tk.Frame(bar, bg="#f8fafc")
+        texts.pack(side=s, fill="x", expand=True)
+        self.session_msg = tk.StringVar()
+        self.session_next = tk.StringVar()
+        tk.Label(texts, textvariable=self.session_msg, font=FONT_BOLD, bg="#f8fafc",
+                 anchor=self.anchor, justify="right" if self.rtl else "left").pack(fill="x")
+        tk.Label(texts, textvariable=self.session_next, font=FONT, bg="#f8fafc", fg=MUTED,
+                 anchor=self.anchor, justify="right" if self.rtl else "left").pack(fill="x")
+
+    def _set_session(self, status: SessionStatus):
+        self.session = status
+        if self.screen != "main" or not hasattr(self, "session_chip"):
+            return
+        message, nxt = status_texts(status, self.tr)
+        bg, fg = self.SESSION_COLORS[status.state]
+        self.session_chip.configure(text=self.T(f"session.chip.{status.state}"), bg=bg, fg=fg)
+        self.session_msg.set(self.U(message, 120))
+        self.session_next.set(self.U(self.tr("session.next_label", action=nxt), 140))
+        self._set_connected(self.obd is not None)
 
     # ---------------------------------------------------------------- brand screen
     def _build_home(self):
@@ -332,7 +385,8 @@ class App:
         """Back to the brand screen (button or Esc). Disconnects first."""
         if self.screen != "main" or self.closing:
             return
-        if self.connecting or self.clear_pending or self.report_busy or self.scan_running:
+        if (self.connecting or self.clear_pending or self.report_busy or self.scan_running
+                or self.quick_running):
             self._set_status(self.tr("home.back_busy"))
             return
         if self.obd is not None or self.bus is not None:
@@ -348,7 +402,8 @@ class App:
     def _show_home(self):
         if self.closing or self.screen != "main":
             return
-        self.info, self.dtcs = {}, None
+        self.info, self.dtcs, self.obd_error_key = {}, None, None
+        self.session = SessionStatus(DISCONNECTED)
         self.module_results, self.selected_module_uid = None, None
         self.live_pids, self.live_selection, self.live_values = [], None, {}
         self.live_stats, self.live_time, self.graph_keys = {}, None, [None, None]
@@ -432,31 +487,112 @@ class App:
         nb.select(self.vehicle_tab)
 
     def _build_vehicle_tab(self, nb):
-        f = ttk.Frame(nb, padding=14)
+        """Vehicle info on top, then every system the scan asked, with its result
+        (like the 'systems scanned' page of a workshop scan report)."""
+        f = ttk.Frame(nb, padding=(14, 10))
         self.info_vars = {}
-        grid = ttk.Frame(f)
-        grid.pack(anchor=self.anchor)
+        top = ttk.Frame(f)
+        top.pack(fill="x")
+        grid = ttk.Frame(top)
+        grid.pack(side=self.start, anchor="n")
         key_col, val_col = (1, 0) if self.rtl else (0, 1)
-        for row, key in enumerate(("vin", "protocol", "battery", "mil", "interface")):
+        fields = ("brand", "vin", "protocol", "battery", "mil", "interface")
+        for row, key in enumerate(fields):
             ttk.Label(grid, text=self.T(f"vehicle.{key}"), font=FONT_BOLD).grid(
-                row=row, column=key_col, sticky=self.anchor, pady=3, padx=12)
+                row=row, column=key_col, sticky=self.anchor, pady=2, padx=12)
             var = tk.StringVar(value="-")
-            font = ("Consolas", 14, "bold") if key == "vin" else FONT
+            font = ("Consolas", 13, "bold") if key == "vin" else FONT
             label = ttk.Label(grid, textvariable=var, font=font)
             label.grid(row=row, column=val_col, sticky=self.anchor, padx=12)
             self.info_vars[key] = var
             if key == "battery":
                 self.battery_value_label = label
-        ttk.Label(f, text=self.T("vehicle.modules"), font=FONT_BOLD).pack(anchor=self.anchor, pady=(18, 4))
-        self.ecu_tree = self._make_tree(f, [
-            ("id", "vehicle.col_id", 110, "text", False),
-            ("name", "vehicle.col_name", 360, "text", True),
-            ("pids", "vehicle.col_pids", 110, "num", False)], height=6)
-        self.ecu_tree.pack(anchor=self.anchor, fill="x")
-        self.refresh_info_btn = ttk.Button(f, text=self.T("vehicle.refresh"),
+        self.info_vars["brand"].set(self.U(self._brand_label()))
+        self.refresh_info_btn = ttk.Button(top, text=self.T("vehicle.refresh"),
                                            command=self.read_vehicle_info)
-        self.refresh_info_btn.pack(anchor=self.anchor, pady=10)
+        self.refresh_info_btn.pack(side=self.end, anchor="n")
+
+        head = ttk.Frame(f)
+        head.pack(fill="x", pady=(14, 4))
+        ttk.Label(head, text=self.T("summary.title"), font=("Segoe UI", 12, "bold")).pack(
+            side=self.start)
+        self.summary_totals = tk.StringVar()
+        ttk.Label(head, textvariable=self.summary_totals, font=FONT_BOLD).pack(
+            side=self.start, padx=14)
+        ttk.Label(f, text=self.U(self.tr("summary.help"), 140), font=("Segoe UI", 9),
+                  foreground=MUTED, justify="right" if self.rtl else "left").pack(
+            anchor=self.anchor, pady=(0, 4))
+        self.systems_tree = self._make_tree(f, [
+            ("result", "summary.col_result", 210, "text", False),
+            ("name", "summary.col_system", 360, "text", True),
+            ("address", "summary.col_address", 130, "text", False),
+            ("codes", "summary.col_codes", 90, "num", False)], height=11)
+        t = self.systems_tree
+        t.tag_configure("section", background="#eef2f7", font=FONT_BOLD)
+        t.tag_configure(SYS_OK, foreground="#15803d")
+        t.tag_configure(SYS_FAULTS, foreground=WARNING_RED, font=FONT_BOLD)
+        t.tag_configure(SYS_ERROR, foreground="#b45309")
+        t.tag_configure("silent", foreground=MUTED)
+        t.pack(fill="both", expand=True)
+        t.bind("<<TreeviewSelect>>", lambda e: self._open_system())
         return f
+
+    # ---------------------------------------------------------------- systems summary
+    RESULT_MARKS = {SYS_OK: "✔", SYS_FAULTS: "✖", SYS_ERROR: "!", SYS_NO_ANSWER: "—"}
+
+    def _summary(self):
+        return build_summary(self.info, self.dtcs, self.obd_error_key, self.module_results,
+                             self.brand, self.tr)
+
+    def _show_summary(self):
+        if self.screen != "main" or not hasattr(self, "systems_tree"):
+            return
+        tree, tr = self.systems_tree, self.tr
+        tree.delete(*tree.get_children())
+        summary = self._summary()
+        self._summary_rows = {}
+        sections = [("obd", "summary.section_obd")]
+        if self.brand is not None:
+            sections.append(("modules", "summary.section_modules"))
+        for section, key in sections:
+            rows = summary.section(section)
+            title = tr(key, brand=self._brand_label(), codes=summary.total(section))
+            tree.insert("", "end", iid=f"section:{section}", tags=("section",),
+                        values=self._row("", title, "", ""))
+            if not rows:
+                tree.insert("", "end", iid=f"empty:{section}", tags=("silent",),
+                            values=self._row("", tr("summary.no_systems"), "", ""))
+            for r in rows:
+                mark = self.RESULT_MARKS.get(r.result, "·")
+                # the reason (r.note) is in the status bar and the module's
+                # details; the cell stays short so nothing is cut off
+                text = tr(f"summary.result.{r.result}")
+                count = "-" if r.count is None else str(r.count)
+                tag = r.result if r.result in (SYS_OK, SYS_FAULTS, SYS_ERROR) else "silent"
+                tree.insert("", "end", iid=r.key, tags=(tag,),
+                            values=self._row(f"{mark}  {text}", r.name, r.address, count))
+                self._summary_rows[r.key] = r
+        if self.dtcs is None and self.module_results is None and not self.obd_error_key:
+            self.summary_totals.set(self.U(tr("summary.not_scanned_yet")))
+        else:
+            self.summary_totals.set(self.U(tr(
+                "summary.totals", systems=len(summary.rows), answered=summary.answered,
+                faults=summary.with_faults, codes=summary.total())))
+
+    def _open_system(self):
+        """Show the clicked system's codes or module details (no new scan)."""
+        sel = self.systems_tree.selection()
+        row = self._summary_rows.get(sel[0]) if sel else None
+        if row is None:
+            return
+        self.systems_tree.selection_remove(*sel)
+        if row.section == "obd":
+            self.nb.select(self.codes_tab)
+        elif self.brand is not None:
+            self.nb.select(self.modules_tab)
+            if self.module_results is not None and self.module_tree.exists(str(row.target)):
+                self.module_tree.selection_set(str(row.target))
+                self.module_tree.see(str(row.target))
 
     def _build_codes_tab(self, nb):
         f = ttk.Frame(nb, padding=8)
@@ -740,6 +876,7 @@ class App:
                             icon="warning")
             self.disconnect(then=lambda _: self._set_status(
                 self.tr("status.connection_lost", detail=message)))
+            self._set_session(SessionStatus(FAILED, message, "session.next.connection_lost"))
             return
         self._set_status(self.tr("status.error", detail=message))
         dialogs.message(self.root, self.tr, self.tr("dialog.error_title"), message, icon="error")
@@ -749,7 +886,12 @@ class App:
         for b in (self.read_codes_btn, self.live_start_btn, self.live_stop_btn,
                   self.refresh_info_btn):
             b.configure(state=state)
-        busy = self.clear_pending or self.scan_running
+        busy = self.clear_pending or self.scan_running or self.quick_running
+        self.read_codes_btn.configure(state="normal" if connected and not busy else "disabled")
+        self.quick_btn.configure(state="normal" if connected and not busy and not self.connecting
+                                 else "disabled")
+        self.stop_btn.configure(state="normal" if self.quick_running or self.scan_running
+                                else "disabled")
         self.clear_codes_btn.configure(state="disabled" if not connected or busy else "normal")
         self.scan_btn.configure(state="normal" if connected and self.brand and not busy
                                 else "disabled")
@@ -824,7 +966,7 @@ class App:
             iface, is_sim = None, True
 
         self.connecting = True
-        self._set_connected(False)
+        self._set_session(SessionStatus(CONNECTING))
         self._set_status(self.tr("status.connecting"))
 
         def job():
@@ -847,22 +989,24 @@ class App:
                 return
             self.bus, self.obd, opt, info = res
             self.iface_label, self.iface_is_sim = iface, is_sim
-            self.dtcs = None
+            self.dtcs, self.obd_error_key = None, None
             self.module_results, self.selected_module_uid = None, None
             self._show_modules()
             self.live_values, self.live_pids, self.live_selection = {}, [], None
-            self._set_connected(True)
             self._show_info(info)
             self.info_vars["interface"].set(self._iface_text())
             self._set_status(self.tr("status.connected", protocol=opt.label))
-            self.read_codes()
+            # the next step is the user's: Quick Scan (or any tab)
+            self._set_session(SessionStatus(CONNECTED, opt.label))
+            self.nb.select(self.vehicle_tab)
 
         def err(e):
             self.connecting = False
             if self.closing:
                 self._finish_close()
                 return
-            self._set_connected(False)
+            self._set_session(SessionStatus(FAILED, self._error_text(e),
+                                            "session.next.failed_connect"))
             self._error(e)
 
         self.worker.submit(job, ok, err)
@@ -913,11 +1057,8 @@ class App:
         self.info_vars["protocol"].set(info.get("protocol", "-"))
         self._show_battery(info.get("battery"))
         self.info_vars["mil"].set(self.U(mil_text(info.get("mil"), self.tr)))
-        self.ecu_tree.delete(*self.ecu_tree.get_children())
-        for ecu_id, name, role, npids in info.get("ecus", []):
-            self.ecu_tree.insert("", "end", values=self._row(
-                f"{ecu_id:X}", module_label(ecu_id, name, role, self.tr), npids))
         self._fill_pid_list()
+        self._show_summary()
 
     def read_vehicle_info(self):
         self.stop_live()
@@ -933,7 +1074,7 @@ class App:
         self.scan_stop.set()
         self.clear_pending = False
         bus, self.bus, self.obd = self.bus, None, None
-        self._set_connected(False)
+        self._set_session(SessionStatus(DISCONNECTED))
         self._set_status(self.tr("status.disconnected"))
         self.batt_var.set(self.T("bar.battery", value="--"))
         self.batt_note_var.set("")
@@ -991,12 +1132,13 @@ class App:
         self.worker.submit(lambda: obd.read_dtcs(), self._codes_read, self._error)
 
     def _codes_read(self, dtcs):
-        self.dtcs = dtcs
+        self.dtcs, self.obd_error_key = dtcs, None
         self._show_codes_view()
         self._set_status(self.tr("status.codes_read", count=len(dtcs)))
         self.nb.select(self.codes_tab)
 
     def _show_codes_view(self):
+        self._show_summary()
         if self.dtcs is None:
             self.codes_summary.set("")
             self.codes_view.show_message(self.tr("codes.not_read"))
@@ -1065,6 +1207,92 @@ class App:
         if status:
             self._set_status(status)
 
+    # ================================================================== Quick Scan
+    def quick_scan(self):
+        """Vehicle info, OBD2 codes (03, 07, 0A) and, for a brand with module
+        data, the module scan. Generic OBD2 mode never runs the module scan."""
+        if (not self.obd or self.quick_running or self.scan_running or self.clear_pending
+                or self.connecting or self.closing):
+            return
+        self.stop_live()
+        self.quick_running = True
+        self.scan_stop.clear()
+        obd, bus, brand, stop = self.obd, self.bus, self.brand, self.scan_stop
+        self._set_session(SessionStatus(IDENTIFYING))
+        self._set_status(self.tr("status.quick_started"))
+
+        def progress(step, module, n, total):        # worker thread: no Tk here
+            self.ui_queue.put((self._quick_progress, (step, module, n, total)))
+
+        def ok(result):
+            self.quick_running = False
+            if self.bus is not bus or self.closing:
+                return                                # disconnected meanwhile
+            self._quick_done(result)
+
+        def err(e):
+            self.quick_running = False
+            if self.closing or self.bus is not bus:
+                return
+            self._set_session(SessionStatus(FAILED, self._error_text(e),
+                                            "session.next.failed_scan"))
+            self._error(e)
+
+        self.worker.submit(lambda: run_quick_scan(obd, bus, brand, self._collect_info, stop,
+                                                  progress), ok, err)
+
+    def _quick_progress(self, args):
+        step, module, n, total = args
+        if not self.quick_running:
+            return
+        if step == IDENTIFY:
+            self._set_session(SessionStatus(IDENTIFYING))
+        elif step == MODULES:
+            self._set_session(SessionStatus(SCANNING, self.tr(
+                "session.step.module", module=module.name(self.tr.lang), n=n, total=total)))
+        else:
+            self._set_session(SessionStatus(SCANNING, self.tr("session.step.obd")))
+
+    def _quick_done(self, result):
+        if result.info is not None:
+            self._show_info(result.info)
+        if result.dtcs is not None or result.obd_error_key:
+            self.dtcs, self.obd_error_key = result.dtcs, result.obd_error_key
+            self._show_codes_view()
+        if result.modules is not None:
+            self.module_results, self.selected_module_uid = result.modules, None
+            self._show_modules()
+        outcome = scan_outcome(result)
+        summary = self._summary()
+        if outcome == FAILED:
+            reason = (self.tr(f"errors.{result.obd_error_key}")
+                      if result.obd_error_key and self.tr.has(f"errors.{result.obd_error_key}")
+                      else self.tr("errors.unexpected"))
+            status = SessionStatus(FAILED, reason, "session.next.connection_lost"
+                                   if result.connection_lost else "session.next.failed_scan")
+        elif outcome == PARTIAL:
+            why = ("session.partial.cancelled" if result.cancelled
+                   else "session.partial.connection_lost" if result.connection_lost
+                   else "session.partial.incomplete")
+            status = SessionStatus(PARTIAL, self.tr(why, codes=summary.total()),
+                                   "session.next.connection_lost" if result.connection_lost
+                                   else None)
+        else:
+            status = SessionStatus(COMPLETE, self.tr(
+                "session.complete_detail", systems=summary.answered,
+                faults=summary.with_faults, codes=summary.total()))
+        self._set_status(self.tr(f"session.state.{outcome}"))
+        if result.connection_lost:
+            # nothing answers any more: release the cable, keep the results
+            self.disconnect()
+        self._set_session(status)
+        self.nb.select(self.vehicle_tab)
+
+    def stop_scan(self):
+        if self.quick_running or self.scan_running:
+            self.scan_stop.set()
+            self._set_status(self.tr("status.stopping"))
+
     # ================================================================== modules (UDS / KWP)
     def scan_modules(self):
         if not self.obd or not self.brand or self.scan_running or self.clear_pending:
@@ -1125,6 +1353,7 @@ class App:
         return module_display_label(module, self.tr) if module else f"[{uid:X}]"
 
     def _show_modules(self):
+        self._show_summary()
         tree = self.module_tree
         tree.delete(*tree.get_children())
         results = self._module_results_or_plan()
