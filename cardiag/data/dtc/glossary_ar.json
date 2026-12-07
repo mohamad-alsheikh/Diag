@@ -326,6 +326,7 @@
   "Regeneration Torque": {"ar": "عزم الشحن العكسي (Regeneration)"},
   "Power Driver": {"ar": "مشغل الطاقة (Driver)"},
   "Park Brake": {"ar": "فرامل اليد"},
-  "Lighting Driver": {"ar": "مشغل الإضاءة (Driver)"}
+  "Lighting Driver": {"ar": "مشغل الإضاءة (Driver)"},
+  "Camshaft Actuator Park Lock": {"ar": "قفل مشغل عمود الكامات (Park Lock)"}
  }
 }

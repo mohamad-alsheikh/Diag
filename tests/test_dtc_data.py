@@ -107,6 +107,9 @@ class ArabicTranslationTests(unittest.TestCase):
         for code, english in self.en.items():
             arabic = self.ar[code]
             plain = self.norm(arabic)
+            # "Circuit A Low" is checked like "Circuit Low": the letter only names
+            # the circuit, so the title must still say جهد الدائرة منخفض.
+            english = re.sub(r"(?<![A-Za-z])Circuit [A-Z0-9]{1,2} (?=[A-Z])", "Circuit ", english)
             lookup = {k.lower(): k for k in self.terms}
             for m in self.term_re.finditer(english):
                 if m.group(1) in self.latin:
@@ -127,3 +130,21 @@ class ArabicTranslationTests(unittest.TestCase):
                "المحول الحفاز", "تخطي إشعال", "فقدان الاتصال", "مجرى الوقود"]
         bad = [c for c, t in self.ar.items() if any(w in t for w in old)]
         self.assertEqual(bad, [])
+
+    def test_no_repeated_words(self):
+        # e.g. "الدائرة الثانوية للكويل I - دائرة" or "موتور الدفع A A".
+        repeated = [c for c, t in self.ar.items()
+                    if re.search(r"(?<!\S)(\S+) \1(?!\S)", t)]
+        self.assertEqual(repeated, [])
+        twice = [c for c, t in self.ar.items()
+                 if len(re.findall("دائرة", self.norm(t).replace("دائرة امان", ""))) > 1
+                 and not self.en[c].count("Circuit") > 1]
+        self.assertEqual(twice, [])
+
+    def test_camshaft_park_lock_is_not_transmission_park(self):
+        cam = [c for c, e in self.en.items() if "Camshaft Actuator Park Lock" in e]
+        self.assertGreater(len(cam), 10)
+        for code in cam:
+            self.assertIn("قفل مشغل عمود الكامات (Park Lock)", self.ar[code])
+            self.assertNotIn("وضع الركن", self.ar[code])
+            self.assertNotIn("وضع P", self.ar[code])
