@@ -153,6 +153,24 @@ class BrandScreenWindowTests(unittest.TestCase):
     def tabs(self):
         return [self.app.nb.tab(t, "text").strip() for t in self.app.nb.tabs()]
 
+    def wait(self, cond, timeout=10.0):
+        import time
+        end = time.monotonic() + timeout
+        while not cond():
+            if time.monotonic() > end:
+                self.fail("timed out")
+            self.root.update()
+            time.sleep(0.01)
+
+    def open_main(self, key):
+        """Brand tile -> step 2 -> connect to the simulator -> step 3."""
+        self.app.choose_brand(bi.find_brand(self.app.brand_entries, key) if key else None)
+        self.assertEqual(self.app.screen, "connect")
+        self.app.connect()
+        self.wait(lambda: self.app.obd is not None and not self.app.connecting)
+        self.app.continue_to_main()
+        self.assertEqual(self.app.screen, "main")
+
     def test_opens_on_the_brand_screen(self):
         self.assertEqual(self.app.screen, "home")
         self.app.home.query.set("toy")
@@ -160,25 +178,27 @@ class BrandScreenWindowTests(unittest.TestCase):
         self.assertEqual(keys(self.app.home.visible()), ["toyota"])
 
     def test_ready_brand_opens_full_app(self):
-        self.app.choose_brand(bi.find_brand(self.app.brand_entries, "toyota"))
-        self.assertEqual(self.app.screen, "main")
+        self.open_main("toyota")
         self.assertIsNotNone(self.app.brand)
         self.assertIn(self.app.tr("tab.modules"), self.tabs())
 
     def test_other_brand_opens_generic_obd2(self):
-        self.app.choose_brand(bi.find_brand(self.app.brand_entries, "nissan"))
+        # Lexus: not ready yet, and the simulator's Toyota VIN is of the same family
+        self.open_main("lexus")
         self.assertIsNone(self.app.brand)
         self.assertNotIn(self.app.tr("tab.modules"), self.tabs())
         self.assertIn(self.app.tr("tab.codes"), self.tabs())
         self.assertIn(self.app.tr("tab.live"), self.tabs())
         self.app.choose_brand(None)                     # ignored: not on the brand screen
-        self.assertEqual(self.app.choice.key, "nissan")
+        self.assertEqual(self.app.choice.key, "lexus")
 
     def test_escape_goes_back_and_clears_search(self):
-        self.app.choose_brand(None)                      # Generic OBD2 tile
+        self.open_main(None)                             # Generic OBD2 tile
         self.assertNotIn(self.app.tr("tab.modules"), self.tabs())
-        self.app._on_escape()
-        self.assertEqual(self.app.screen, "home")
+        self.app._on_escape()                            # step 3 -> step 2
+        self.wait(lambda: self.app.screen == "connect")
+        self.app._on_escape()                            # step 2 -> brands
+        self.wait(lambda: self.app.screen == "home")
         self.assertIsNone(self.app.choice)
         self.app.home.query.set("kia")
         self.app._on_escape()

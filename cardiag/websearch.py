@@ -9,30 +9,13 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import date
 from urllib.parse import urlencode
 
 from .obd import dtc as dtc_mod
+from .vin import make_for_vin, valid_vin, year_from_vin  # noqa: F401 (used by tests)
 
-VIN_RE = re.compile(r"^[A-HJ-NPR-Z0-9]{17}$")
 # anything that looks like a VIN is never sent, even if it slips into a text
 VIN_LIKE = re.compile(r"(?<![A-Za-z0-9])[A-HJ-NPR-Z0-9]{17}(?![A-Za-z0-9])", re.I)
-
-# World manufacturer identifier (first VIN characters) -> make. Only makes whose
-# codes are well known are listed; any other VIN gives "make unknown".
-# Source: SAE J1044 / ISO 3780 WMI assignments as published by the makers.
-WMI_MAKES = {
-    "JTH": "Lexus", "JTJ": "Lexus", "2T2": "Lexus", "58A": "Lexus",
-    "JT": "Toyota", "4T1": "Toyota", "4T3": "Toyota", "4T4": "Toyota",
-    "5TB": "Toyota", "5TD": "Toyota", "5TE": "Toyota", "5TF": "Toyota",
-    "2T1": "Toyota", "2T3": "Toyota", "MR0": "Toyota", "MHF": "Toyota",
-    "SB1": "Toyota", "VNK": "Toyota", "NMT": "Toyota", "6T1": "Toyota",
-    "AHT": "Toyota",
-}
-
-# VIN position 10 (ISO 3779). Letters A-Y are 2010-2030 here (the tool is for
-# cars from about 2010 on); digits 1-9 are 2001-2009.
-YEAR_CODES = "ABCDEFGHJKLMNPRSTVWXY"
 
 GOOGLE = "google"
 YOUTUBE = "youtube"
@@ -51,30 +34,13 @@ class Vehicle:
         return bool(self.make)
 
 
-def valid_vin(vin: str | None) -> bool:
-    return bool(vin) and bool(VIN_RE.match(vin.strip().upper()))
-
-
 def make_from_vin(vin: str | None) -> str | None:
-    if not valid_vin(vin):
+    """English make name from the VIN's WMI (see brand index), or None when the
+    WMI is unknown or shared by several makes."""
+    make = make_for_vin(vin)
+    if make is None or make.shared:
         return None
-    vin = vin.strip().upper()
-    return WMI_MAKES.get(vin[:3]) or WMI_MAKES.get(vin[:2])
-
-
-def year_from_vin(vin: str | None, today: date | None = None) -> int | None:
-    """Model year from VIN position 10, or None if it is not a known year code
-    or would be later than next year."""
-    if not valid_vin(vin):
-        return None
-    c = vin.strip().upper()[9]
-    if c in YEAR_CODES:
-        year = 2010 + YEAR_CODES.index(c)
-    elif c in "123456789":
-        year = 2000 + int(c)
-    else:
-        return None
-    return year if year <= (today or date.today()).year + 1 else None
+    return make.name("en")
 
 
 def brand_make(brand) -> str | None:

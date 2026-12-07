@@ -97,6 +97,22 @@ class SimulatorTests(unittest.TestCase):
             with self.assertRaises(ObdCommunicationError):
                 self.obd.read_dtcs()
 
+    def test_negative_dtc_replies_are_reported_as_refused(self):
+        from unittest.mock import patch
+        from cardiag.obd import ObdError
+        from cardiag.transport import EcuResponse
+        refused = [EcuResponse(0x7E8, b"\x7f\x03\x11")]
+        with patch.object(self.obd.isotp, "request", return_value=refused):
+            with self.assertRaises(ObdError) as caught:
+                self.obd.read_dtcs()
+        self.assertEqual(caught.exception.key, "codes_refused")
+        from cardiag.gui.validation import translated_error_message
+        from cardiag.i18n import Translator
+        for lang in ("en", "ar"):
+            tr = Translator(lang)
+            self.assertEqual(translated_error_message(caught.exception, tr),
+                             tr("errors.codes_refused"))
+
     def test_isotp_multiframe_send(self):
         # 10-byte request forces FF+CF; sim ignores it but it must not crash
         iso = IsoTp(self.bus, OBD_11BIT)

@@ -50,6 +50,7 @@ from ..websearch import GOOGLE, YOUTUBE, search_query, search_url, vehicle_for_s
 from . import dialogs
 from .home import BG as HOME_BG
 from .home import BrandHome
+from .connect_page import ConnectPage
 from .validation import (battery_voltage_warning, clear_result_text,
                          j2534_discovery_notice, live_data_loss_check_due,
                          parse_poll_interval, report_error_message,
@@ -158,14 +159,19 @@ class App:
         # Quick Scan and the session status bar
         self.session = SessionStatus(DISCONNECTED)
         self.quick_running = False
-        self.back_home_after_quick = False
+        self.back_after_quick = False
         self.obd_error_key: str | None = None    # why the last OBD2 code read failed
 
         # The brand screen comes first. choice is the picked brand (None for
         # Generic OBD2); brand holds its module data, only for a ready brand.
+        # Screens: "home" (1 Brand), "connect" (2 Connect and identify) and
+        # "main" (3 Diagnose). manual_vin is a VIN typed on step 2.
         self.screen = "home"
         self.choice = None
         self.brand = None
+        self.connect_page: ConnectPage | None = None
+        self.manual_vin: str | None = None
+        self.vin_reading = False
         try:
             self.brand_entries = load_brand_index()
         except BrandDataError as e:
@@ -267,6 +273,12 @@ class App:
         if self.screen == "home":
             self._build_home()
             return
+        if self.screen == "connect":
+            self.connect_page = ConnectPage(self, self.root)
+            self._fill_device_combo()
+            self._restore_connect()
+            return
+        self.connect_page = None
         self._build_connection_bar()
         self._build_mode_note()
         self._build_session_bar()
@@ -361,7 +373,8 @@ class App:
     def _build_back_bar(self):
         bar = ttk.Frame(self.root, padding=(8, 2, 8, 4))
         bar.pack(side="bottom", fill="x")
-        self.back_btn = ttk.Button(bar, text=self.T("home.back"), command=self.go_home)
+        self.back_btn = ttk.Button(bar, text=self.T("connect.back_to_connect"),
+                                   command=self.go_connect)
         self.back_btn.pack(side=self.start)
         ttk.Label(bar, text=self.T("home.current", brand=self._brand_label()), font=FONT_BOLD,
                   foreground=MUTED).pack(side=self.start, padx=12)
@@ -379,55 +392,144 @@ class App:
                 log.error("Brand data could not be loaded: %s", e)
         log.info("Brand chosen: %s (%s)", entry.key if entry else "generic",
                  "full" if self.brand else "generic OBD2")
-        self.screen = "main"
+        self.screen = "connect"
         self._build_ui()
 
     def go_home(self):
-        """Back to the brand screen (button or Esc). Disconnects first."""
-        if self.screen != "main" or self.closing:
+        """Step 2 -> step 1 (button or Esc): disconnects cleanly, then shows
+        the brands. Step 3 goes back to step 2 instead (go_connect)."""
+        if self.screen == "main":
+            self.go_connect()
             return
-        if self.quick_running:
-            self.back_home_after_quick = True
-            self.stop_scan()
+        if self.screen != "connect" or self.closing:
             return
-        if self.connecting or self.clear_pending or self.report_busy or self.scan_running:
-            self._set_status(self.tr("home.back_busy"))
+        if self.connecting or self.vin_reading:
+            self._set_status(self.tr("connect.back_busy"))
             return
         if self.obd is not None or self.bus is not None:
-            if not dialogs.ask_yes_no(self.root, self.tr, self.tr("home.back_title"),
-                                      self.tr("home.back_confirm")):
-                return
-            # the worker runs jobs in order, so the brand screen is shown only
-            # after the live-data loop has ended and its last updates are drawn
+            # the worker runs jobs in order: the brand screen is shown only
+            # after the cable is closed and every earlier reply is handled
             self.disconnect(then=lambda _: self._show_home())
         else:
             self._show_home()
 
     def _show_home(self):
-        if self.closing or self.screen != "main":
+        if self.closing or self.screen != "connect":
             return
         self.info, self.dtcs, self.obd_error_key = {}, None, None
         self.session = SessionStatus(DISCONNECTED)
         self.module_results, self.selected_module_uid = None, None
         self.live_pids, self.live_selection, self.live_values = [], None, {}
         self.live_stats, self.live_time, self.graph_keys = {}, None, [None, None]
-        self.choice, self.brand = None, None
+        self.choice, self.brand, self.manual_vin = None, None, None
         self.screen = "home"
         self._build_ui()
+
+    def go_connect(self):
+        """Step 3 -> step 2 (button or Esc). The connection stays open."""
+        if self.screen != "main" or self.closing:
+            return
+        if self.quick_running:
+            # stop the Quick Scan first; step 2 opens when it has ended
+            self.back_after_quick = True
+            self.stop_scan()
+            return
+        if self.connecting or self.clear_pending or self.report_busy or self.scan_running:
+            self._set_status(self.tr("home.back_busy"))
+            return
+        self.stop_live()
+        self.settings["live_interval"] = self.live_interval_var.get()
+        # an empty job: step 2 is shown only after the replies of jobs that
+        # are already queued (live data, codes) are handled on this screen
+        self.screen = "leaving"
+        self.worker.submit(lambda: None, lambda _: self._show_connect(),
+                           lambda _: self._show_connect())
+
+    def _show_connect(self):
+        if self.closing:
+            return
+        self.screen = "connect"
+        self._build_ui()
+        self._set_status(self.tr("status.connected", protocol=self.info.get("protocol", "-"))
+                         if self.obd else self.tr("status.not_connected"))
 
     def _on_escape(self, event=None):
         if self.screen == "home":
             self.home.clear_search()
-        else:
+        elif self.screen == "connect":
             self.go_home()
+        elif self.screen == "main":
+            self.go_connect()
+
+    # ---------------------------------------------------------------- step 2
+    def _restore_connect(self):
+        self._set_connected(self.obd is not None)
+        self._show_battery(self.info.get("battery") if self.obd else None,
+                           known=self.obd is not None)
+
+    def read_vin(self):
+        """'Read VIN from car' on step 2 (the VIN is also read on connect)."""
+        if not self.obd or self.vin_reading or self.screen != "connect":
+            return
+        self.vin_reading = True
+        self.connect_page.refresh()
+        self._set_status(self.tr("connect.reading_vin"))
+        obd = self.obd
+
+        def ok(vin):
+            self.vin_reading = False
+            if self.obd is not obd:
+                return
+            self.info["vin"] = vin
+            self._set_status(self.tr("connect.vin_read_ok" if vin else "connect.no_vin"))
+            if self.connect_page:
+                self.connect_page.refresh()
+
+        def err(e):
+            self.vin_reading = False
+            if self.connect_page:
+                self.connect_page.refresh()
+            self._error(e)
+        self.worker.submit(obd.read_vin, ok, err)
+
+    def set_manual_vin(self, vin: str):
+        self.manual_vin = vin
+        self._set_status(self.tr("connect.vin_typed"))
+        if self.connect_page:
+            self.connect_page.refresh()
+
+    def continue_to_main(self, skip_vin: bool = False):
+        """Step 2 -> step 3. Needs a connection and a VIN that is not of
+        another brand; skip_vin is "Continue without VIN" after its warning."""
+        if self.screen != "connect" or not self.connect_page:
+            return
+        view = self.connect_page.refresh()
+        if self.connecting or self.vin_reading:
+            return
+        if not (view.can_continue or (skip_vin and view.offer_skip)):
+            return
+        log.info("Step 3 opened (%s)", "without VIN" if skip_vin else f"VIN check: {view.check}")
+        self.screen = "main"
+        self._build_ui()
+        self._set_status(self.tr("status.connected", protocol=self.info.get("protocol", "-")))
+        self.quick_scan()
+
+    def continue_without_vin(self):
+        if not self.connect_page or not self.connect_page.refresh().offer_skip:
+            return
+        if dialogs.ask_yes_no(self.root, self.tr, self.tr("connect.skip_title"),
+                              self.tr("connect.skip_text", brand=self._brand_label()),
+                              icon="warning", default=False):
+            self.continue_to_main(skip_vin=True)
+
+    def vehicle_vin(self) -> str | None:
+        """The VIN in use: read from the car, else the one typed on step 2."""
+        return self.info.get("vin") or self.manual_vin
 
     def _build_connection_bar(self):
-        # Two rows, so nothing is pushed off the window on smaller screens:
-        # row 1 = cable, protocol and the Connect button; row 2 = battery,
-        # report and language.
-        bar = ttk.Frame(self.root, padding=(8, 8, 8, 2))
-        bar.pack(side="top", fill="x")
-        row2 = ttk.Frame(self.root, padding=(8, 2, 8, 4))
+        # One row: battery, report and language. The cable, protocol and the
+        # Connect button are on step 2.
+        row2 = ttk.Frame(self.root, padding=(8, 8, 8, 4))
         row2.pack(side="top", fill="x")
         s, e = self.start, self.end
 
@@ -446,28 +548,6 @@ class App:
         self.batt_note_var = tk.StringVar()
         ttk.Label(row2, textvariable=self.batt_note_var, font=FONT_BOLD,
                   foreground=WARNING_RED).pack(side=s, padx=10)
-
-        # Connect button first in packing order so it always keeps its size
-        self.connect_btn = ttk.Button(bar, text=self.T("bar.connect"), command=self.toggle_connect,
-                                      style="Accent.TButton", width=16)
-        self.connect_btn.pack(side=e)
-
-        ttk.Label(bar, text=self.T("bar.interface"), font=FONT).pack(side=s)
-        self.dev_combo = ttk.Combobox(bar, state="readonly", width=30, font=FONT,
-                                      justify="right" if self.rtl else "left")
-        self.dev_combo.pack(side=s, padx=(4, 2))
-        self.dev_combo.bind("<<ComboboxSelected>>",
-                            lambda ev: setattr(self, "device_index", self.dev_combo.current()))
-        self.refresh_btn = ttk.Button(bar, text=self.T("bar.refresh"), command=self.refresh_devices)
-        self.refresh_btn.pack(side=s, padx=2)
-        ttk.Label(bar, text=self.T("bar.protocol"), font=FONT).pack(side=s, padx=(12, 0) if not self.rtl else (0, 12))
-        self.proto_combo = ttk.Combobox(bar, state="readonly", width=22, font=FONT,
-                                        values=[self.T("device.auto")] + [p.label for p in PROTOCOLS])
-        self.proto_combo.current(self.protocol_index)
-        self.proto_combo.bind("<<ComboboxSelected>>",
-                              lambda ev: setattr(self, "protocol_index", self.proto_combo.current()))
-        self.proto_combo.pack(side=s, padx=4)
-        self._fill_device_combo()
 
     def _build_tabs(self):
         nb = ttk.Notebook(self.root)
@@ -697,7 +777,7 @@ class App:
             return
         # the make comes from the VIN, else from the brand picked on the first
         # screen (none for Generic OBD2)
-        vehicle = vehicle_for_search(self.info.get("vin"), self.choice)
+        vehicle = vehicle_for_search(self.vehicle_vin(), self.choice)
         lang = "ar" if self.search_arabic.get() else "en"
         url = search_url(site, search_query(code, vehicle, lang), lang)
         log.info("Web search for %s on %s", code.split("-")[0], site)
@@ -798,7 +878,7 @@ class App:
             self._show_info(self.info)
         else:
             self.batt_var.set(self.T("bar.battery", value="--"))
-        if self.iface_label:
+        if self.obd is not None and (self.iface_label or self.iface_is_sim):
             self.info_vars["interface"].set(self._iface_text())
         self._show_codes_view()
         self._show_modules()
@@ -817,7 +897,7 @@ class App:
         return self.T("device.simulator") if self.iface_is_sim else self.U(self.iface_label or "-")
 
     def change_language(self, lang: str):
-        if lang == self.tr.lang or lang not in LANGUAGES:
+        if lang == self.tr.lang or lang not in LANGUAGES or self.screen == "leaving":
             return
         if self.clear_pending or self.report_busy:
             self.lang_combo.current(list(LANGUAGES).index(self.tr.lang))
@@ -886,6 +966,11 @@ class App:
         dialogs.message(self.root, self.tr, self.tr("dialog.error_title"), message, icon="error")
 
     def _set_connected(self, connected: bool):
+        if self.screen == "connect":
+            self._set_connect_controls(connected)
+            return
+        if self.screen != "main":
+            return
         state = "normal" if connected else "disabled"
         for b in (self.read_codes_btn, self.live_start_btn, self.live_stop_btn,
                   self.refresh_info_btn):
@@ -903,12 +988,15 @@ class App:
         self.module_clear_btn.configure(
             state="normal" if connected and not busy and selected and selected.answered
             else "disabled")
+
+    def _set_connect_controls(self, connected: bool):
         self.connect_btn.configure(text=self.T("bar.disconnect") if connected else self.T("bar.connect"),
                                    state="disabled" if self.connecting or self.closing else "normal")
         combo_state = "disabled" if connected or self.connecting else "readonly"
         self.dev_combo.configure(state=combo_state)
         self.proto_combo.configure(state=combo_state)
         self.refresh_btn.configure(state="disabled" if connected or self.connecting else "normal")
+        self.connect_page.refresh()
 
     def open_log_folder(self):
         os.makedirs(LOG_DIR, exist_ok=True)
@@ -995,14 +1083,11 @@ class App:
             self.iface_label, self.iface_is_sim = iface, is_sim
             self.dtcs, self.obd_error_key = None, None
             self.module_results, self.selected_module_uid = None, None
-            self._show_modules()
             self.live_values, self.live_pids, self.live_selection = {}, [], None
             self._show_info(info)
-            self.info_vars["interface"].set(self._iface_text())
             self._set_status(self.tr("status.connected", protocol=opt.label))
-            # the next step is the user's: Quick Scan (or any tab)
             self._set_session(SessionStatus(CONNECTED, opt.label))
-            self.nb.select(self.vehicle_tab)
+            self._set_connected(True)
 
         def err(e):
             self.connecting = False
@@ -1034,11 +1119,15 @@ class App:
                         for e in obd.ecus]
         return info
 
-    def _show_battery(self, volts):
+    def _show_battery(self, volts, known: bool = True):
         """Battery value in the top bar and the Vehicle tab, plus a red note
         when the interface reads 0 V (the OBD port probably has no power)."""
-        batt = battery_text(volts, self.tr)
+        batt = battery_text(volts, self.tr) if known else "--"
         self.batt_var.set(self.T("bar.battery", value=batt))
+        if self.screen == "connect":
+            self.batt_note_var.set(self.U(self.tr("battery.no_power_short"))
+                                   if known and battery_no_power(volts) else "")
+            return
         if battery_no_power(volts):
             note = self.tr("battery.no_power_note")
             self.batt_note_var.set(self.U(self.tr("battery.no_power_short")))
@@ -1057,7 +1146,16 @@ class App:
 
     def _show_info(self, info: dict):
         self.info = info
-        self.info_vars["vin"].set(info.get("vin") or self.T("vehicle.not_reported"))
+        if self.screen == "connect":
+            self._show_battery(info.get("battery"))
+            self.connect_page.refresh()
+            return
+        if self.screen != "main":
+            return
+        vin = self.vehicle_vin()
+        if vin and not info.get("vin"):
+            vin = self.tr("vehicle.vin_typed", vin=vin)
+        self.info_vars["vin"].set(self.U(vin) if vin else self.T("vehicle.not_reported"))
         self.info_vars["protocol"].set(info.get("protocol", "-"))
         self._show_battery(info.get("battery"))
         self.info_vars["mil"].set(self.U(mil_text(info.get("mil"), self.tr)))
@@ -1092,7 +1190,7 @@ class App:
         if self.closing:
             return
         self.closing = True
-        if self.screen == "main":
+        if self.screen == "connect":
             self.connect_btn.configure(state="disabled")
         self.stop_live()
         if self.obd is not None or self.bus is not None:
@@ -1241,9 +1339,9 @@ class App:
             self._set_session(SessionStatus(FAILED, self._error_text(e),
                                             "session.next.failed_scan"))
             self._error(e)
-            if self.back_home_after_quick:
-                self.back_home_after_quick = False
-                self.disconnect(then=lambda _: self._show_home())
+            if self.back_after_quick:
+                self.back_after_quick = False
+                self.go_connect()
 
         self.worker.submit(lambda: run_quick_scan(obd, bus, brand, self._collect_info, stop,
                                                   progress), ok, err)
@@ -1289,10 +1387,10 @@ class App:
                 "session.complete_detail", systems=summary.answered,
                 faults=summary.with_faults, codes=summary.total()))
         self._set_status(self.tr(f"session.state.{outcome}"))
-        if self.back_home_after_quick:
-            self.back_home_after_quick = False
+        if self.back_after_quick:
+            self.back_after_quick = False
             self._set_session(status)
-            self.disconnect(then=lambda _: self._show_home())
+            self.go_connect()
             return
         if result.connection_lost:
             # nothing answers any more: release the cable, keep the results
@@ -1647,7 +1745,7 @@ class App:
                             self.tr("report.no_data"))
             return
         include_vin = False
-        if self.info.get("vin"):
+        if self.vehicle_vin():
             choice = dialogs.ask(self.root, self.tr, self.tr("report.ask_vin_title"),
                                  self.tr("report.ask_vin_text"),
                                  [("include", self.tr("report.include_vin")),
@@ -1701,7 +1799,7 @@ class App:
         values = {p: self.live_values[p] for p in (self.live_selection or self.live_values)
                   if p in self.live_values}
         return SessionSnapshot(
-            vin=self.info.get("vin"), battery=self.info.get("battery"),
+            vin=self.vehicle_vin(), battery=self.info.get("battery"),
             protocol=self.info.get("protocol"),
             interface=self.tr("device.simulator") if self.iface_is_sim else self.iface_label,
             mil=self.info.get("mil"), module_labels=labels, dtcs=self.dtcs,

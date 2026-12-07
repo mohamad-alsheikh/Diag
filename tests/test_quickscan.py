@@ -159,6 +159,17 @@ class QuickScanTests(ScanTestBase):
         self.assertIn(self.tr("errors.module_codes_refused"), row.note)   # translated
         self.assertNotIn("NRC", row.note)
 
+    def test_negative_obd_code_reply_is_could_not_read(self):
+        from cardiag.obd import ObdError
+        with patch.object(self.obd, "read_dtcs",
+                          side_effect=ObdError("refused", key="codes_refused")):
+            result = self.scan(self.toyota)
+        self.assertEqual(qs.scan_outcome(result), qs.PARTIAL)
+        rows = self.summary(result, self.toyota).section("obd")
+        self.assertTrue(rows)
+        self.assertTrue(all(r.result == qs.SYS_ERROR for r in rows))
+        self.assertTrue(all(self.tr("errors.codes_refused") in r.note for r in rows))
+
     def test_no_response_from_the_car(self):
         mute_all(self.bus)
         with patch.object(qs, "run_module_scan", side_effect=AssertionError("module scan")):
@@ -246,12 +257,17 @@ class QuickScanWindowTests(unittest.TestCase):
             time.sleep(0.02)
 
     def start(self, brand_key):
+        """Brand -> step 2: connect to the simulator -> Continue -> step 3.
+        Suppress the automatic scan so each test controls its own scan timing."""
         app = self.app
         app.choose_brand(find_brand(app.brand_entries, brand_key) if brand_key else None)
         self.assertEqual(app.session.state, qs.DISCONNECTED)
-        self.assertEqual(str(app.quick_btn["state"]), "disabled")
         app.connect()                                   # the simulator is the only interface
         self.wait(lambda: app.session.state == qs.CONNECTED)
+        with patch.object(app, "quick_scan"):
+            app.continue_to_main()
+        self.assertEqual(app.screen, "main")
+        self.assertEqual(app.session.state, qs.CONNECTED)
         self.assertEqual(str(app.quick_btn["state"]), "normal")
 
     def scan(self):
@@ -265,7 +281,7 @@ class QuickScanWindowTests(unittest.TestCase):
 
     def test_generic_mode_quick_scan(self):
         from cardiag.gui import app as app_mod
-        self.start("nissan")
+        self.start("lexus")          # no module data yet; same family as the simulator's VIN
         with patch("cardiag.quickscan.run_module_scan",
                    side_effect=AssertionError("module scan in generic mode")):
             self.scan()
@@ -309,33 +325,22 @@ class QuickScanWindowTests(unittest.TestCase):
                          app.tr("session.partial.cancelled", codes=app._summary().total()))
         self.assertIsNotNone(app.obd)                   # still connected
 
-    def test_escape_stops_quick_scan_then_disconnects_and_returns_home(self):
+    def test_escape_stops_quick_scan_then_returns_to_step_two(self):
         self.start("toyota")
         app = self.app
-        captured = {}
-        show_home = app._show_home
-        disconnect = app.disconnect
-
-        def capture_then_show():
-            captured["disconnected"] = app.obd is None and app.bus is None
-            show_home()
-
-        def capture_disconnect(then=None):
-            captured["state"] = app.session.state
-            captured["total"] = app._summary().total()
-            disconnect(then=then)
-
-        app._show_home = capture_then_show
-        app.disconnect = capture_disconnect
+        obd = app.obd
         app.quick_scan()
         self.wait(lambda: app.session.state == qs.SCANNING and "module" in app.session.detail)
         app._on_escape()
-        self.assertTrue(app.back_home_after_quick)
+        self.assertTrue(app.back_after_quick)
+        self.assertEqual(app.screen, "main")            # waits for the scan to stop
+        self.wait(lambda: app.screen == "connect")
+        self.assertEqual(app.session.state, qs.PARTIAL)
+        self.assertGreater(app._summary().total(), 0)  # completed OBD reads are retained
+        self.assertIs(app.obd, obd)                    # still connected on step 2
+        app._on_escape()                               # step 2 -> brands, disconnects
         self.wait(lambda: app.screen == "home")
-        self.assertEqual(captured["state"], qs.PARTIAL)
-        self.assertGreater(captured["total"], 0)       # completed OBD reads are retained
-        self.assertTrue(captured["disconnected"])      # cable closes before navigation
-        self.assertIsNotNone(app.home)
+        self.assertIsNone(app.obd)
 
     def test_connection_lost(self):
         self.start("toyota")
