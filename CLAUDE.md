@@ -137,7 +137,11 @@ Paths in this section are relative to `cardiag/`.
   marks. Use those helpers instead of Tk `wraplength` for Arabic text. Layouts,
   table columns and tabs are mirrored in Arabic.
 - Fault-code descriptions live in `cardiag/data/dtc/<lang>/*.json`. Brand module
-  names in the brand files have `en` and `ar`.
+  names in the brand files have `en` and `ar`. `en/obdex_generic.json` is
+  imported from OBDex (CC0) and records its `_source` and `_license`; don't edit
+  it by hand. Our own wording, and every Arabic text, goes in `generic_sae.json`,
+  and a code there is left out of the OBDex file (a test checks that they don't
+  overlap). Any new imported DTC file must record `_source` and `_license`.
 - User-facing errors are translated and must not show raw exception text
   (see `LocalizedErrorTests`).
 
