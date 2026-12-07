@@ -210,4 +210,5 @@ def load_brand(key: str) -> Brand:
 
 
 def list_brands() -> list[str]:
-    return sorted(p.stem for p in BRANDS_DIR.glob("*.json"))
+    """Brands that have a brand file (index.json is the brand list, not a brand)."""
+    return sorted(p.stem for p in BRANDS_DIR.glob("*.json") if p.stem != "index")

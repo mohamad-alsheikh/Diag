@@ -142,6 +142,8 @@ class ArabicTranslationTests(unittest.TestCase):
         with open(root / "i18n" / "ar.json", encoding="utf-8") as f:
             names = {k: v for k, v in json.load(f).items() if k.startswith(("pid.", "ecu."))}
         for path in sorted((root / "data" / "brands").glob("*.json")):
+            if path.stem == "index":          # the brand list, not a brand file
+                continue
             with open(path, encoding="utf-8") as f:
                 for module in json.load(f)["modules"]:
                     names[f"{path.stem}:{module['name']['en']}"] = module["name"]["ar"]
