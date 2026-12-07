@@ -12,7 +12,7 @@
     {
       "key": "engine",
       "role": "engine",
-      "name": {"en": "Engine (ECM)", "ar": "المحرك (ECM)"},
+      "name": {"en": "Engine (ECM)", "ar": "المكينة (ECM)"},
       "request_id": "7E0",
       "response_id": "7E8",
       "protocol": "auto",
@@ -23,7 +23,7 @@
     {
       "key": "transmission",
       "role": "transmission",
-      "name": {"en": "Transmission (ECT)", "ar": "ناقل الحركة (ECT)"},
+      "name": {"en": "Transmission (ECT)", "ar": "القير (ECT)"},
       "request_id": "7E1",
       "response_id": "7E9",
       "protocol": "auto",

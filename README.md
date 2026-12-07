@@ -75,9 +75,10 @@ In the window, choose **Simulator (no car needed)** and click **Connect**.
   time. All texts are in `cardiag/i18n/ar.json` and `en.json`.
 * **Fault codes** are grouped by type (stored, pending, permanent), then by
   module. If a code has no description in the database, the window says so.
-  About 9,500 generic codes have an English description. About 160 of them also
-  have Arabic text. For the others, the Arabic window shows the English text with
-  a note.
+  About 9,500 generic codes have a description in English and in Arabic. The
+  Arabic titles use one fixed word for each term (see `glossary_ar.json`). For a
+  code with only English text, the Arabic window shows the English text with a
+  note.
 * **Live data:** pick values on the side list, click **Start**. The table shows
   value, unit, min and max. Choose one or two values under the table to draw them
   on the graph (last 60 seconds). The cycle interval is 0.2 s minimum by default;
@@ -147,7 +148,9 @@ diag/
 │  │  ├─ client.py            one module: detect protocol, codes, identification
 │  │  └─ scan.py              scan all modules of a brand, clear one module
 │  ├─ data/dtc/<lang>/*.json  fault code descriptions, English and Arabic
-│  │                          (en/obdex_generic.json: generic codes from OBDex)
+│  │                          (en/obdex_generic.json: generic codes from OBDex,
+│  │                          ar/obdex_generic.json: their Arabic translation)
+│  ├─ data/dtc/glossary_ar.json  fixed Arabic word for each English term
 │  ├─ data/brands/*.json      module addresses, names (ar/en), data identifiers,
 │  │                          each with its source and verified true/false
 │  ├─ i18n/                   ar.json, en.json + right-to-left text helpers
@@ -183,6 +186,9 @@ transport under the same layer.
   generic codes come from [OBDex](https://github.com/foerbsnavi/OBDex)
   (`en/obdex_generic.json`), which is free to use (CC0 public domain). Its file
   records the source and version. Codes we already had keep our wording.
+  `ar/obdex_generic.json` is our Arabic translation of the OBDex titles. All
+  Arabic titles use the fixed terms in `data/dtc/glossary_ar.json`, and a test
+  checks this.
   Brand module data lives in `cardiag/data/brands/<brand>.json`. Every module and
   data identifier must give its `source` and `verified` (true/false), or the
   file is refused. Unverified entries are labelled as such in the window and PDF.
