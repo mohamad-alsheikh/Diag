@@ -186,8 +186,15 @@ class LiveGraph(tk.Canvas):
 
     def request_redraw(self):
         if not self._pending:
-            self._pending = True
-            self.after(150, self._redraw)
+            self._pending = self.after(150, self._redraw)
+
+    def destroy(self):
+        # the window is rebuilt on a language change or on going back to the
+        # brand screen: a redraw still waiting would hit a deleted canvas
+        if self._pending:
+            self.after_cancel(self._pending)
+            self._pending = False
+        super().destroy()
 
     def _redraw(self):
         self._pending = False

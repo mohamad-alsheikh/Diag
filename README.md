@@ -68,8 +68,18 @@ py -3.12-32 -m unittest discover -s tests -v
 py -3.12-32 run_gui.py
 ```
 
-In the window, choose **Simulator (no car needed)** and click **Connect**.
+The first screen asks for the car brand. Pick **Toyota** (or any brand), then
+choose **Simulator (no car needed)** and click **Connect**.
 
+* **Brand screen:** all common brands in Oman and the GCC, names only. Type in
+  the search box (Arabic or English) to filter them; Enter opens the first one.
+  * **Toyota** has full support: the app opens as usual, with the **Modules** tab.
+  * Any other brand, and the **Generic OBD2** tile, open in generic OBD2 mode:
+    engine codes and live data only, with a short note that full support is coming.
+  * **Back to brands** at the bottom, or the **Esc** key, returns to this screen.
+    If the car is connected, it asks first and then disconnects.
+  * The list is in `cardiag/data/brands/index.json`. A brand becomes `"ready"`
+    when it has its own brand file with module data.
 * **Language:** Arabic by default. Switch with the box at the top (العربية /
   English). The choice is saved in `%APPDATA%\CarDiag\settings.json` and used next
   time. All texts are in `cardiag/i18n/ar.json` and `en.json`.
@@ -161,13 +171,16 @@ diag/
 │  ├─ data/dtc/glossary_ar.json  fixed Arabic word for each English term
 │  ├─ data/brands/*.json      module addresses, names (ar/en), data identifiers,
 │  │                          each with its source and verified true/false
+│  │                          (index.json: the brand list on the first screen)
+│  ├─ brand_index.py          brand list, search filter and tile layout
 │  ├─ i18n/                   ar.json, en.json + right-to-left text helpers
 │  ├─ presentation.py         code grouping, value formatting (no window needed)
 │  ├─ report/                 session report: model.py (content), pdf.py (drawing)
 │  ├─ settings.py             remembered choices (language, report folder)
 │  ├─ websearch.py            search text and Google / YouTube link for a code
 │  ├─ sim/vehicle.py          pretend car for testing at the desk
-│  ├─ gui/                    the window: app.py, widgets.py, dialogs.py
+│  ├─ gui/                    the window: app.py, home.py (brand screen),
+│  │                          widgets.py, dialogs.py
 │  ├─ probe.py                command-line test tool
 │  └─ applog.py               session log files
 ├─ tests/                     automatic tests (use the simulator)

@@ -25,6 +25,7 @@ from tkinter.scrolledtext import ScrolledText
 
 from .. import __version__
 from ..applog import LOG_DIR, setup_logging
+from ..brand_index import load_brand_index
 from ..i18n import LANGUAGES, Translator
 from ..diag import (MODULE_KINDS, NOT_SCANNED, BrandDataError, ModuleResult, clear_module,
                     load_brand)
@@ -43,13 +44,13 @@ from ..settings import load_settings, save_settings
 from ..sim import SimulatedCanBus
 from ..websearch import GOOGLE, YOUTUBE, search_query, search_url, vehicle_for_search
 from . import dialogs
+from .home import BG as HOME_BG
+from .home import BrandHome
 from .validation import (battery_voltage_warning, clear_result_text,
                          j2534_discovery_notice, live_data_loss_check_due,
                          parse_poll_interval, report_error_message,
                          translated_error_message)
 from .widgets import MUTED, CodesView, LiveGraph
-
-BRAND = "toyota"     # the only brand with module data so far
 
 log = logging.getLogger("cardiag.gui")
 
@@ -149,16 +150,23 @@ class App:
         self.scan_running = False
         self.scan_stop = threading.Event()
         self.selected_module_uid: int | None = None
+
+        # The brand screen comes first. choice is the picked brand (None for
+        # Generic OBD2); brand holds its module data, only for a ready brand.
+        self.screen = "home"
+        self.choice = None
+        self.brand = None
         try:
-            self.brand = load_brand(BRAND)
+            self.brand_entries = load_brand_index()
         except BrandDataError as e:
-            log.error("Brand data could not be loaded: %s", e)
-            self.brand = None
+            log.error("Brand list could not be loaded: %s", e)
+            self.brand_entries = ()
 
         root.minsize(980, 620)
         if not root.winfo_viewable():
             root.geometry("1220x780")
         root.protocol("WM_DELETE_WINDOW", self.on_close)
+        root.bind("<Escape>", self._on_escape)
         logging.getLogger("cardiag").addHandler(QueueLogHandler(self))
         self.devices = list_devices()
         self._build_ui()
@@ -246,11 +254,113 @@ class App:
         self.search_arabic = tk.BooleanVar(value=self.settings.get("search_lang") == "ar")
         self.search_arabic.trace_add("write", lambda *_: self._save_search_lang())
 
+        if self.screen == "home":
+            self._build_home()
+            return
         self._build_connection_bar()
+        self._build_mode_note()
         ttk.Label(self.root, textvariable=self.status_var, relief="sunken", anchor=self.anchor,
                   padding=(8, 3), font=FONT).pack(side="bottom", fill="x")
+        self._build_back_bar()
         self._build_tabs()
         self._restore_state()
+
+    # ---------------------------------------------------------------- brand screen
+    def _build_home(self):
+        """First screen: pick the car brand (or Generic OBD2)."""
+        page = tk.Frame(self.root, bg=HOME_BG)
+        page.pack(fill="both", expand=True)
+        head = tk.Frame(page, bg=HOME_BG)
+        head.pack(fill="x", padx=24, pady=(18, 4))
+        s, e = self.start, self.end
+        langs = list(LANGUAGES)
+        self.lang_combo = ttk.Combobox(head, state="readonly", width=9, font=FONT,
+                                       values=[LANGUAGES[k] for k in langs])
+        self.lang_combo.current(langs.index(self.tr.lang))
+        self.lang_combo.bind("<<ComboboxSelected>>", lambda ev: self.change_language(
+            langs[self.lang_combo.current()]))
+        self.lang_combo.pack(side=e, anchor="n")
+        tk.Label(head, text=self.T("lang.label"), font=FONT, bg=HOME_BG).pack(
+            side=e, anchor="n", padx=4)
+        titles = tk.Frame(head, bg=HOME_BG)
+        titles.pack(side=s, fill="x", expand=True)
+        tk.Label(titles, text=self.T("home.title"), font=("Segoe UI Semibold", 20),
+                 bg=HOME_BG, fg="#111827").pack(anchor=self.anchor)
+        tk.Label(titles, text=self.T("home.subtitle"), font=("Segoe UI", 10),
+                 bg=HOME_BG, fg=MUTED).pack(anchor=self.anchor)
+        self.home = BrandHome(page, self.tr, self.brand_entries, self.choose_brand)
+        self.home.pack(fill="both", expand=True)
+
+    def _brand_label(self) -> str:
+        return self.choice.name(self.tr.lang) if self.choice else self.tr("home.generic")
+
+    def _build_mode_note(self):
+        """In generic OBD2 mode, say what the app can do for this car."""
+        if self.brand is not None:
+            return
+        text = (self.tr("home.coming_soon", brand=self._brand_label()) if self.choice
+                else self.tr("home.generic_note"))
+        tk.Label(self.root, text=self.U(text, 150), font=FONT, bg="#fff8e1", fg="#7a4d00",
+                 anchor=self.anchor, justify="right" if self.rtl else "left",
+                 padx=10, pady=5).pack(side="top", fill="x", padx=8, pady=(2, 0))
+
+    def _build_back_bar(self):
+        bar = ttk.Frame(self.root, padding=(8, 2, 8, 4))
+        bar.pack(side="bottom", fill="x")
+        self.back_btn = ttk.Button(bar, text=self.T("home.back"), command=self.go_home)
+        self.back_btn.pack(side=self.start)
+        ttk.Label(bar, text=self.T("home.current", brand=self._brand_label()), font=FONT_BOLD,
+                  foreground=MUTED).pack(side=self.start, padx=12)
+
+    def choose_brand(self, entry):
+        """A tile was picked. A ready brand opens the full app with its module
+        data; any other brand (or Generic OBD2) opens in generic OBD2 mode."""
+        if self.screen != "home":
+            return
+        self.choice, self.brand = entry, None
+        if entry is not None and entry.ready:
+            try:
+                self.brand = load_brand(entry.brand_file)
+            except BrandDataError as e:
+                log.error("Brand data could not be loaded: %s", e)
+        log.info("Brand chosen: %s (%s)", entry.key if entry else "generic",
+                 "full" if self.brand else "generic OBD2")
+        self.screen = "main"
+        self._build_ui()
+
+    def go_home(self):
+        """Back to the brand screen (button or Esc). Disconnects first."""
+        if self.screen != "main" or self.closing:
+            return
+        if self.connecting or self.clear_pending or self.report_busy or self.scan_running:
+            self._set_status(self.tr("home.back_busy"))
+            return
+        if self.obd is not None or self.bus is not None:
+            if not dialogs.ask_yes_no(self.root, self.tr, self.tr("home.back_title"),
+                                      self.tr("home.back_confirm")):
+                return
+            # the worker runs jobs in order, so the brand screen is shown only
+            # after the live-data loop has ended and its last updates are drawn
+            self.disconnect(then=lambda _: self._show_home())
+        else:
+            self._show_home()
+
+    def _show_home(self):
+        if self.closing or self.screen != "main":
+            return
+        self.info, self.dtcs = {}, None
+        self.module_results, self.selected_module_uid = None, None
+        self.live_pids, self.live_selection, self.live_values = [], None, {}
+        self.live_stats, self.live_time, self.graph_keys = {}, None, [None, None]
+        self.choice, self.brand = None, None
+        self.screen = "home"
+        self._build_ui()
+
+    def _on_escape(self, event=None):
+        if self.screen == "home":
+            self.home.clear_search()
+        else:
+            self.go_home()
 
     def _build_connection_bar(self):
         # Two rows, so nothing is pushed off the window on smaller screens:
@@ -312,6 +422,10 @@ class App:
         tabs = [(self.vehicle_tab, "tab.vehicle"), (self.codes_tab, "tab.codes"),
                 (self.modules_tab, "tab.modules"), (self.live_tab, "tab.live"),
                 (self.log_tab, "tab.log")]
+        if self.brand is None:
+            # generic OBD2 mode: engine codes and live data only. The modules
+            # tab is still built (other code refers to it) but not shown.
+            tabs.pop(2)
         # In Arabic the tabs sit on the right, first tab right-most
         for frame, key in (reversed(tabs) if self.rtl else tabs):
             nb.add(frame, text=f"  {self.T(key)}  ")
@@ -441,10 +555,9 @@ class App:
         code = self._search_parts(tab)["code"]
         if not code:
             return
-        # module codes are read with the brand file, so it may give the make;
-        # OBD2 codes can come from any car, so only the VIN is used there
-        vehicle = vehicle_for_search(self.info.get("vin"),
-                                     self.brand if tab == "modules" else None)
+        # the make comes from the VIN, else from the brand picked on the first
+        # screen (none for Generic OBD2)
+        vehicle = vehicle_for_search(self.info.get("vin"), self.choice)
         lang = "ar" if self.search_arabic.get() else "en"
         url = search_url(site, search_query(code, vehicle, lang), lang)
         log.info("Web search for %s on %s", code.split("-")[0], site)
@@ -572,7 +685,8 @@ class App:
         was_live = self.live_running
         self.stop_live()
         self.settings["language"] = lang
-        self.settings["live_interval"] = self.live_interval_var.get()
+        if self.screen == "main":
+            self.settings["live_interval"] = self.live_interval_var.get()
         save_settings(self.settings)
         self.tr = Translator(lang)
         self._build_ui()
@@ -600,6 +714,8 @@ class App:
 
     def _append_log(self, line: str):
         self.log_lines.append(line)
+        if self.screen != "main":          # no log tab on the brand screen
+            return
         t = self.log_text
         t.configure(state="normal")
         t.insert("end", line + "\n")
@@ -831,7 +947,8 @@ class App:
         if self.closing:
             return
         self.closing = True
-        self.connect_btn.configure(state="disabled")
+        if self.screen == "main":
+            self.connect_btn.configure(state="disabled")
         self.stop_live()
         if self.obd is not None or self.bus is not None:
             self.close_timeout_id = self.root.after(5000, self._force_close)
