@@ -1,6 +1,7 @@
 """Step 3 "Auto scan": the topology layout, the scan progress, Quick Erase
 (plan, confirmation text, the erase itself on the simulator) and the window
-(side menu, Topology / List selection, Enter System, Quick Erase, ESC, Arabic)."""
+(side menu, Topology / List, opening a unit's codes, Quick Erase, header
+icons, the Stop button, ESC, Arabic)."""
 
 import os
 import tempfile
@@ -43,7 +44,7 @@ class TopologyLayoutTests(unittest.TestCase):
     def test_every_system_gets_a_box_inside_the_width(self):
         summary = summary_of()
         for width in (300, 700, 1200):
-            lay = topo.layout(summary, width, titles={"obd": "OBD2", "modules": "Toyota"})
+            lay = topo.layout(summary, width)
             self.assertEqual([n.key for n in lay.nodes], [r.key for r in summary.rows])
             for n in lay.nodes:
                 self.assertGreaterEqual(n.x, 0)
@@ -55,10 +56,11 @@ class TopologyLayoutTests(unittest.TestCase):
                 for b in boxes[i + 1:]:
                     overlap = a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
                     self.assertFalse(overlap, (width, a, b))
-            self.assertEqual([g.title for g in lay.groups], ["OBD2", "Toyota"])
+            self.assertEqual(lay.groups, [])          # one list: no OBD2 / module groups
 
     def test_groups_come_in_order(self):
-        lay = topo.layout(summary_of(), 700)
+        # ready for per-model bus data: grouped, each group below the one before
+        lay = topo.layout(summary_of(), 700, group_by=lambda n: n.section)
         obd = [n for n in lay.nodes if n.section == "obd"]
         mods = [n for n in lay.nodes if n.section == "modules"]
         self.assertLess(max(n.y for n in obd), min(n.y for n in mods))
@@ -229,6 +231,13 @@ class QuickEraseTests(unittest.TestCase):
         self.assertTrue(any(before is airbag for before, _, _ in res.modules))
 
 
+def page_groups(page):
+    """The module groups the open unit's code view was built from."""
+    from cardiag.presentation import unit_code_groups
+    row = page.rows[page.open_key]
+    return [g.modules for g in unit_code_groups(row, page.tr)]
+
+
 class AutoScanWindowTests(unittest.TestCase):
     """The real step 3 window (hidden), on the simulator."""
 
@@ -266,6 +275,9 @@ class AutoScanWindowTests(unittest.TestCase):
     def open(self, brand_key="toyota", lang="en"):
         from cardiag.gui import app as app_mod
         self.mod = app_mod
+        offline = patch.object(app_mod.App, "internet_check", staticmethod(lambda: False))
+        offline.start()
+        self.addCleanup(offline.stop)
         with patch.object(app_mod, "list_devices", return_value=[]):
             self.app = app = app_mod.App(self.root, {"language": lang})
         app.choose_brand(find_brand(app.brand_entries, brand_key) if brand_key else None)
@@ -327,20 +339,42 @@ class AutoScanWindowTests(unittest.TestCase):
         self.root.update()
         self.assertEqual(page.list_frame.winfo_manager(), "pack")
         self.assertEqual(page.topology_frame.winfo_manager(), "")
-        page.tree.selection_set("obd:7E8")
+        engine = summary.rows[0]
+        self.assertEqual(page.tree.get_children()[0], engine.key)
+        self.assertEqual(page.tree["displaycolumns"][0], "name")   # the unit's name first
+        page.tree.selection_set(engine.key)
         self.root.update()
-        self.assertEqual(page.topology.selected, "obd:7E8")
-        page.tree.selection_set("section:obd")                # a heading is not a system
-        self.root.update()
-        self.assertEqual(page.tree.selection(), ())
-        # a double-click opens it
+        self.assertEqual(page.topology.selected, engine.key)
+        # a click in the List opens the unit's codes
+        page.tree.update_idletasks()
+        bbox = page.tree.bbox(engine.key)
+        if bbox:
+            page._tree_click(SimpleNamespace(x=bbox[0] + 5, y=bbox[1] + bbox[3] // 2))
+        else:
+            page.open_unit(engine.key)
+        self.assertEqual(app.open_unit, engine.key)
+        self.assertEqual(page.unit_frame.winfo_manager(), "pack")
+        self.assertEqual(page.views.winfo_manager(), "")
+        self.assertEqual(page.unit_name.get(), app.U(engine.name))
+        shown = sum(len(m.codes) for g in page_groups(page) for m in g)
+        self.assertEqual(shown, engine.count)
+        # Esc goes back to the list first, not to step 2
+        app.esc_btn.invoke()
+        self.assertIsNone(app.open_unit)
+        self.assertEqual(page.views.winfo_manager(), "pack")
+        self.assertEqual(app.screen, "main")
+        # in Topology a double-click opens it
         page.show_view("topology")
         self.click(abs_row.key, double=True)
-        self.assertEqual(app.nb.select(), str(app.modules_tab))
-        self.assertEqual(app.module_tree.selection(), (str(abs_row.target),))
-        # the selection survives a language change
+        self.assertEqual(app.nb.select(), str(app.vehicle_tab))
+        self.assertEqual(app.open_unit, abs_row.key)
+        self.assertEqual(page.unit_status.get(), app.U(
+            app.tr("autoscan.unit_status", result=app.tr("summary.result.faults"),
+                   codes=app.tr("autoscan.unit_codes", count=abs_row.count))))
+        # the selection and the open unit survive a language change
         app.change_language("ar")
         self.assertEqual(app.autoscan.topology.selected, abs_row.key)
+        self.assertEqual(app.autoscan.open_key, abs_row.key)
 
     def test_quick_erase(self):
         app = self.open()
@@ -380,6 +414,47 @@ class AutoScanWindowTests(unittest.TestCase):
         confirm.assert_not_called()
         self.assertEqual(app._summary().total(), before)
 
+    def test_header_icons(self):
+        from cardiag.presentation import BATTERY_COLORS
+        app = self.open()
+        icons = app.status_icons
+        # battery: icon colour from the voltage (the simulator reads 12.4 V)
+        self.assertEqual(icons.volts, app.info.get("battery"))
+        self.assertEqual(icons.battery_color, BATTERY_COLORS["ok"])
+        for volts, level in ((11.8, "low"), (11.2, "bad"), (12.6, "ok")):
+            app._show_battery(volts)
+            self.assertEqual(icons.battery_color, BATTERY_COLORS[level], volts)
+            self.assertEqual(icons.battery_value.cget("fg"), BATTERY_COLORS[level])
+        # VCI: connected, and the hover text names the interface
+        self.assertEqual(icons.vci_name, app.tr("device.simulator"))
+        self.assertEqual(icons.tips["vci"].text,
+                         app.U(app.tr("header.vci_on", name=app.tr("device.simulator"))))
+        # internet: the (patched) check said offline, through the window queue
+        self.wait(lambda: app.online is False)
+        self.root.update()
+        self.assertIs(icons.online, False)
+        self.assertEqual(icons.tips["internet"].text, app.U(app.tr("header.net_off")))
+        self.assertGreaterEqual(app.net_checker.interval, 30)
+        # the icons sit side by side in the top bar; the old battery text is gone
+        self.assertEqual(icons.winfo_manager(), "pack")
+        self.assertNotIn(app.batt_var._name, [str(w.cget("textvariable"))
+                                              for w in icons.master.winfo_children()
+                                              if "textvariable" in w.keys()])
+
+    def test_stop_button_is_next_to_fault_scan(self):
+        app = self.open()
+        self.assertIs(app.stop_btn.master, app.quick_btn.master)
+        order = app.quick_btn.master.pack_slaves()
+        self.assertEqual(order.index(app.stop_btn), order.index(app.quick_btn) + 1)
+        self.assertNotIn(app.stop_btn, app.session_chip.master.winfo_children())
+        self.assertEqual(str(app.stop_btn["state"]), "disabled")     # no scan running
+        app.quick_scan()
+        self.wait(lambda: app.quick_running)
+        self.root.update()
+        self.assertEqual(str(app.stop_btn["state"]), "normal")
+        app.stop_btn.invoke()
+        self.wait(lambda: not app.quick_running and not app.session.busy)
+
     def test_esc_goes_back_to_step_two(self):
         app = self.open()
         app.esc_btn.invoke()
@@ -391,7 +466,7 @@ class AutoScanWindowTests(unittest.TestCase):
         lay = app.autoscan.topology.layout
         first_row = [n for n in lay.nodes if n.y == lay.nodes[0].y]
         self.assertEqual(first_row[0].x, max(n.x for n in first_row))
-        self.assertEqual(app.autoscan.tree["displaycolumns"][0], "codes")
+        self.assertEqual(app.autoscan.tree["displaycolumns"][-1], "name")  # name on the right
         self.assertIn("2002", app.info_vars["brand"].get())
 
 

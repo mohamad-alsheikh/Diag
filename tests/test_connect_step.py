@@ -205,6 +205,9 @@ class ConnectStepWindowTests(unittest.TestCase):
         self.env.start()
         from cardiag.gui import app as app_mod
         self.app_mod = app_mod
+        offline = patch.object(app_mod.App, "internet_check", staticmethod(lambda: False))
+        offline.start()
+        self.addCleanup(offline.stop)
         with patch.object(app_mod, "list_devices", return_value=[]):
             self.app = app_mod.App(self.root, {"language": "en"})
         self.root.update()

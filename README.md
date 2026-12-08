@@ -103,30 +103,48 @@ click **Connect**, then **Continue**.
   **Auto scan**, **Control units**, **Live data** and **Report** (and the
   **Session log** at the bottom). There is no service, coding or programming
   entry: CarDiag only reads. At the bottom: the VIN, brand and year, and the
-  buttons **Report**, **Quick Erase**, **Fault Scan** (scan again), **Enter
-  System** and **Back (Esc)**.
+  buttons **Report**, **Quick Erase**, **Fault Scan** (scan again), **Stop**,
+  **Enter System** and **Back (Esc)**.
+* **Status icons** at the top, side by side:
+  * **Battery** with the voltage: green above 12.0 V, orange from 11.5 to
+    12.0 V, red below 11.5 V or when there is no reading.
+  * **VCI** (the cable): filled when the J2534 interface is connected. Hover
+    over it to see the cable name (for example TOPDON RLink).
+  * **Internet**: whether this computer is online. CarDiag only opens a
+    connection to Windows' own test address (`www.msftconnecttest.com`) and
+    closes it: no data is sent, so no car or customer data leaves the
+    computer. It checks once every 30 seconds, in the background.
 * **Back** (or **Esc**): step 3 goes back to step 2 and stays connected. If
   Quick Scan is running, it stops first and keeps the results already collected.
   Step 2 goes back to the brands and disconnects first.
 * **Quick Scan:** entering step 3 starts Quick Scan automatically. It reads the vehicle
   information, the OBD2 fault codes (stored, pending, permanent) and, for
-  Toyota, every module in the brand file. **Stop** ends it after the current
-  step. It only reads: it sends no new kinds of requests. In generic OBD2 mode
+  Toyota, every module in the brand file. **Stop** (next to **Fault Scan**)
+  ends it after the current step. It only reads: it sends no new kinds of requests. In generic OBD2 mode
   it never asks the modules.
   * The bar at the top shows the state (not connected, connecting,
     connected, identifying, scanning, complete, partial, failed), what is
     happening, and what to do next.
-  * **Auto scan** has two views of every system the scan asked. **Topology**
-    draws each system as a box under an "OBD" box: green = no codes, red =
-    codes (with the count in a bubble), grey = no answer, orange = could not
-    read, blue = not scanned. **List** shows the same as a table. The total
-    number of codes and the scan progress are at the top right.
+  * **One list of control units.** OBD2 and the module scan are not shown
+    apart. A unit that answers both (for example the engine ECU on 7E0/7E8,
+    or the transmission on 7E1/7E9) is one row, with its codes merged and
+    each code shown once. A code that is both stored and permanent is shown
+    once as each. Topology, List, Quick Erase and the report all use this
+    list, so their counts always match.
+  * **Auto scan** has two views of that list. **Topology** draws each
+    control unit as a box under an "OBD" box: green = no codes, red = codes
+    (with the count in a bubble), grey = no answer, orange = could not read,
+    blue = not scanned. **List** shows one large row per unit: its name
+    first, then the result and the number of codes. The total number of
+    codes and the scan progress are at the top right.
     "No answer" does not mean the car has no such system.
   * The lines in Topology only show that each system is reached through the
     OBD connector. They are not the car's real buses (CAN, K-CAN, ...): that
     needs per-model data we have not checked yet.
-  * Click a system to select it. Double-click it, or press **Enter System**,
-    to see its codes or module details. This does not scan again.
+  * In **List**, click a control unit to see its fault codes. In
+    **Topology**, click a box to select it, then double-click it or press
+    **Enter System**. **Back to the list** (or **Esc**) returns. This does
+    not scan again. The module's identification is under **Control units**.
   * **Quick Erase** clears the codes in every system that has codes, in one
     go: the battery check, one confirmation that lists the systems (with the
     airbag warning when the airbag module is one of them), then the same
@@ -159,7 +177,7 @@ click **Connect**, then **Continue**.
   picked (for example "Toyota Vehicle Diagnostic Report"). In order it shows:
   vehicle information (make, year, VIN, odometer, license plate), customer
   information, device information (app, J2534 cable, report ID, repair order
-  number), "Systems scanned" (the same results as the Vehicle tab), the fault
+  number), "Systems scanned" (the same control-unit list as Auto scan), the fault
   codes grouped by system with their status (Active, Stored, Pending, Permanent,
   History), then technician notes, signature lines and a short disclaimer.
   Every page has a line with the vehicle, the test time and the report ID, and
@@ -247,10 +265,12 @@ diag/
 │  │                          (index.json: the brand list on the first screen,
 │  │                          with WMI codes and brand families)
 │  ├─ brand_index.py          brand list, search filter and tile layout
-│  ├─ quickscan.py            Quick Scan: session states, the scan, the
-│  │                          "systems scanned" summary, scan progress
+│  ├─ quickscan.py            Quick Scan: session states, the scan, the one
+│  │                          list of control units (OBD2 and modules merged),
+│  │                          scan progress
 │  ├─ topology.py             where each system box goes in the Topology view
 │  ├─ erase.py                Quick Erase: which systems, the clears, re-read
+│  ├─ netcheck.py             internet icon: a connection test, nothing sent
 │  ├─ vin.py                  typed VIN check, make and year from the VIN,
 │  │                          wrong-brand check
 │  ├─ connect_flow.py         step 2: what it shows, when Continue is allowed
@@ -264,7 +284,8 @@ diag/
 │  ├─ gui/                    the window: app.py, home.py (brand screen),
 │  │                          connect_page.py (step 2), side_menu.py,
 │  │                          autoscan_page.py and topology_view.py (step 3
-│  │                          Auto scan), report_form.py (report details
+│  │                          Auto scan), status_icons.py (battery, VCI and
+│  │                          internet icons), report_form.py (report details
 │  │                          window), widgets.py, dialogs.py
 │  ├─ probe.py                command-line test tool
 │  └─ applog.py               session log files

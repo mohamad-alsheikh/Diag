@@ -47,6 +47,7 @@ from ..quickscan import (BUSY_STATES, COMPLETE, CONNECTED, CONNECTING, DISCONNEC
                          progress_fraction, run_quick_scan, scan_outcome, scan_steps,
                          status_texts)
 from ..report import ReportError, SessionSnapshot, build_report, default_filename, write_pdf
+from ..netcheck import InternetChecker, is_online
 from ..report.details import ReportDetails
 from ..settings import load_settings, save_settings
 from ..sim import SimulatedCanBus
@@ -58,6 +59,7 @@ from .home import BG as HOME_BG
 from .home import BrandHome
 from .connect_page import ConnectPage
 from .side_menu import SideMenu
+from .status_icons import StatusIcons
 from .report_form import ask_details
 from .validation import (battery_voltage_warning, clear_result_text,
                          j2534_discovery_notice, live_data_loss_check_due,
@@ -120,6 +122,10 @@ class QueueLogHandler(logging.Handler):
 
 
 class App:
+    # the internet icon's check (netcheck.is_online: a TCP connect, nothing sent);
+    # tests replace it so they never go online
+    internet_check = staticmethod(is_online)
+
     def __init__(self, root: tk.Tk, settings: dict | None = None):
         self.root = root
         self.settings = settings if settings is not None else load_settings()
@@ -127,6 +133,8 @@ class App:
         self.ui_queue: queue.Queue = queue.Queue()
         self.worker = Worker(self.ui_queue)
         self.worker.start()
+        self.online: bool | None = None          # internet icon; None until checked
+        self.net_checker: InternetChecker | None = None
 
         # connection / work state
         self.bus = None
@@ -172,6 +180,7 @@ class App:
         self.back_after_quick = False
         self.obd_error_key: str | None = None    # why the last OBD2 code read failed
         self.selected_system: str | None = None  # Auto scan selection (SystemRow.key)
+        self.open_unit: str | None = None        # the unit whose codes are open, if any
         self.scan_progress: float | None = None  # Quick Scan progress, 0..1
 
         # The brand screen comes first. choice is the picked brand (None for
@@ -315,9 +324,6 @@ class App:
                        highlightbackground="#d9dee7")
         bar.pack(side="top", fill="x", padx=8, pady=(4, 0))
         s, e = self.start, self.end
-        self.stop_btn = ttk.Button(bar, text=self.T("session.stop"), command=self.stop_scan,
-                                   width=8)
-        self.stop_btn.pack(side=e, padx=(4, 8) if not self.rtl else (8, 4), pady=6)
         self.session_chip = tk.Label(bar, font=FONT_BOLD, padx=10, pady=3)
         self.session_chip.pack(side=s, padx=8, pady=6)
         texts = tk.Frame(bar, bg="#f8fafc")
@@ -381,7 +387,7 @@ class App:
 
     def _build_action_bar(self):
         """Bottom of step 3: the car (VIN, brand, year) on the start side, and
-        Report, Quick Erase, Fault Scan, Enter System and ESC on the end side."""
+        Report, Quick Erase, Fault Scan, Stop, Enter System and ESC on the end side."""
         bar = tk.Frame(self.root, bg="#eef2f7", highlightthickness=1,
                        highlightbackground="#d9dee7")
         bar.pack(side="bottom", fill="x", padx=8, pady=(2, 4))
@@ -415,6 +421,7 @@ class App:
         specs = [("report_btn", "action.report", self.save_report, None),
                  ("erase_btn", "action.quick_erase", self.quick_erase, None),
                  ("quick_btn", "action.fault_scan", self.quick_scan, "Accent.TButton"),
+                 ("stop_btn", "session.stop", self.stop_scan, None),
                  ("enter_btn", "action.enter", self.enter_system, None),
                  ("esc_btn", "action.esc", self.go_connect, None)]
         for name, key, command, style in specs:
@@ -473,14 +480,18 @@ class App:
         self.live_pids, self.live_selection, self.live_values = [], None, {}
         self.live_stats, self.live_time, self.graph_keys = {}, None, [None, None]
         self.choice, self.brand, self.manual_vin = None, None, None
-        self.selected_system, self.scan_progress = None, None
+        self.selected_system, self.scan_progress, self.open_unit = None, None, None
         self.report_details, self.scan_time = ReportDetails(), None
         self.screen = "home"
         self._build_ui()
 
     def go_connect(self):
-        """Step 3 -> step 2 (button or Esc). The connection stays open."""
+        """Step 3 -> step 2 (button or Esc). The connection stays open.
+        With a control unit's codes open, Esc first goes back to the list."""
         if self.screen != "main" or self.closing:
+            return
+        if self.open_unit is not None and hasattr(self, "autoscan"):
+            self.autoscan.close_unit()
             return
         if self.quick_running:
             # stop the Quick Scan first; step 2 opens when it has ended
@@ -580,13 +591,16 @@ class App:
         return self.info.get("vin") or self.manual_vin
 
     def _build_connection_bar(self):
-        # One row: battery, report and language. The cable, protocol and the
-        # Connect button are on step 2.
+        # One row: the battery, VCI and internet icons, and the language. The
+        # cable, protocol and the Connect button are on step 2.
         row2 = ttk.Frame(self.root, padding=(8, 8, 8, 4))
         row2.pack(side="top", fill="x")
         s, e = self.start, self.end
 
-        ttk.Label(row2, textvariable=self.batt_var, font=FONT_BOLD).pack(side=s)
+        self.status_icons = StatusIcons(row2, self.tr)
+        self.status_icons.pack(side=s)
+        self._refresh_header()
+        self._start_internet_check()
         langs = list(LANGUAGES)
         self.lang_combo = ttk.Combobox(row2, state="readonly", width=9, font=FONT,
                                        values=[LANGUAGES[k] for k in langs])
@@ -649,6 +663,8 @@ class App:
             page = self.modules_tab if self.brand is not None else self.codes_tab
         else:
             page = getattr(self, self.PAGE_OF_MENU[key])
+        if key == "auto_scan":
+            self.autoscan.close_unit()
         self.nb.select(page)
         self._page_changed()
 
@@ -670,14 +686,10 @@ class App:
     def _show_summary(self):
         if self.screen != "main" or not hasattr(self, "autoscan"):
             return
-        tr, summary = self.tr, self._summary()
-        sections = [("obd", tr("summary.section_obd", codes=summary.total("obd")))]
-        if self.brand is not None:
-            sections.append(("modules", tr("summary.section_modules", brand=self._brand_label(),
-                                           codes=summary.total("modules"))))
+        summary = self._summary()
         scanned = not (self.dtcs is None and self.module_results is None
                        and not self.obd_error_key)
-        self.autoscan.show(summary, sections, scanned)
+        self.autoscan.show(summary, scanned)
         self._set_connected(self.obd is not None)
 
     def system_selected(self, key: str | None):
@@ -687,19 +699,16 @@ class App:
             self.enter_btn.configure(state="normal" if key else "disabled")
 
     def enter_system(self):
-        """Enter System (or a double-click): the selected system's codes and
-        details, from what was already read (no new scan)."""
-        row = self.autoscan.rows.get(self.selected_system) if self.selected_system else None
-        if row is None:
-            return
-        if row.section == "obd":
-            self.nb.select(self.codes_tab)
-        elif self.brand is not None:
-            self.nb.select(self.modules_tab)
-            if self.module_results is not None and self.module_tree.exists(str(row.target)):
-                self.module_tree.selection_set(str(row.target))
-                self.module_tree.see(str(row.target))
-        self._page_changed()
+        """Enter System (or a double-click, or a click in the List): the
+        selected control unit's codes, from what was already read (no new scan)."""
+        if self.selected_system:
+            self.nb.select(self.vehicle_tab)
+            self.autoscan.open_unit(self.selected_system)
+            self._page_changed()
+
+    def unit_opened(self, key: str | None):
+        """The Auto scan page opened (key) or closed (None) a unit's codes."""
+        self.open_unit = key
 
     def _build_codes_tab(self, nb):
         f = ttk.Frame(nb, padding=8)
@@ -908,6 +917,8 @@ class App:
         self.autoscan.set_progress(self.scan_progress)
         if self.selected_system:
             self.autoscan.select(self.selected_system)
+        if self.open_unit:
+            self.autoscan.open_unit(self.open_unit)
         self._fill_pid_list()
         if self.live_pids:
             self._prepare_live_table(self.live_pids)
@@ -921,6 +932,37 @@ class App:
 
     def _iface_text(self) -> str:
         return self.T("device.simulator") if self.iface_is_sim else self.U(self.iface_label or "-")
+
+    # ---------------------------------------------------------------- header icons
+    def _vci_name(self) -> str | None:
+        """The connected interface's name for the VCI icon, None if none."""
+        if self.obd is None:
+            return None
+        return self.tr("device.simulator") if self.iface_is_sim else (self.iface_label or "-")
+
+    def _refresh_header(self):
+        if self.screen != "main" or not hasattr(self, "status_icons"):
+            return
+        icons = self.status_icons
+        icons.volts = self.info.get("battery") if self.obd is not None else None
+        icons.vci_name = self._vci_name()
+        icons.online = self.online
+        icons.refresh()
+
+    def _start_internet_check(self):
+        """Once per run, on its own thread (never the car Worker): a light
+        connection test every 30 s at most. Results come back through ui_queue."""
+        if self.net_checker is not None:
+            return
+        self.net_checker = InternetChecker(
+            lambda online: self.ui_queue.put((self._show_internet, online)),
+            check=self.internet_check)
+        self.net_checker.start()
+
+    def _show_internet(self, online: bool):
+        self.online = online
+        if self.screen == "main" and hasattr(self, "status_icons"):
+            self.status_icons.set_internet(online)
 
     def change_language(self, lang: str):
         if lang == self.tr.lang or lang not in LANGUAGES or self.screen == "leaving":
@@ -997,6 +1039,8 @@ class App:
             return
         if self.screen != "main":
             return
+        if self.status_icons.vci_name != self._vci_name():
+            self.status_icons.set_vci(self._vci_name())
         state = "normal" if connected else "disabled"
         for b in (self.read_codes_btn, self.live_start_btn, self.live_stop_btn):
             b.configure(state=state)
@@ -1159,6 +1203,7 @@ class App:
             self.batt_note_var.set(self.U(self.tr("battery.no_power_short"))
                                    if known and battery_no_power(volts) else "")
             return
+        self.status_icons.set_battery(volts if known else None)
         if battery_no_power(volts):
             note = self.tr("battery.no_power_note")
             self.batt_note_var.set(self.U(self.tr("battery.no_power_short")))
@@ -1203,6 +1248,7 @@ class App:
         self._set_status(self.tr("status.disconnected"))
         self.batt_var.set(self.T("bar.battery", value="--"))
         self.batt_note_var.set("")
+        self._refresh_header()
 
         def job():
             if bus:
@@ -1213,6 +1259,8 @@ class App:
         if self.closing:
             return
         self.closing = True
+        if self.net_checker is not None:
+            self.net_checker.stop()
         if self.screen == "connect":
             self.connect_btn.configure(state="disabled")
         self.stop_live()

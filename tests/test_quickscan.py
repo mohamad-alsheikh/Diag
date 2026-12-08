@@ -13,7 +13,7 @@ from cardiag.brand_index import find_brand
 from cardiag.diag import ERROR, MODULE_KINDS, NO_ANSWER, NOT_SCANNED, OK, load_brand
 from cardiag.i18n import Translator, load_strings
 from cardiag.obd import ObdClient
-from cardiag.presentation import KIND_ORDER, group_dtcs, module_dtcs
+from cardiag.presentation import KIND_ORDER, group_dtcs, module_dtcs, unit_code_groups
 from cardiag.sim import SimulatedCanBus
 
 
@@ -132,18 +132,19 @@ class QuickScanTests(ScanTestBase):
         for lang in ("en", "ar"):
             tr = Translator(lang)
             summary = self.summary(result, self.toyota, tr)
-            obd_groups = group_dtcs(result.dtcs, tr, str)
-            self.assertEqual(summary.total("obd"), sum(g.count for g in obd_groups))
-            mod_groups = group_dtcs(module_dtcs(result.modules), tr, str, kinds=MODULE_KINDS)
-            self.assertEqual(summary.total("modules"), sum(g.count for g in mod_groups))
-            self.assertEqual(summary.total(), summary.total("obd") + summary.total("modules"))
+            self.assertEqual(summary.total(), sum(len(r.codes) for r in summary.rows))
             for row in summary.rows:          # each row = its own list of codes
                 if row.count is None:
                     continue
-                groups = obd_groups if row.section == "obd" else mod_groups
-                shown = sum(len(m.codes) for g in groups for m in g.modules
-                            if m.ecu_id == row.target)
+                shown = sum(len(m.codes) for g in unit_code_groups(row, tr) for m in g.modules)
                 self.assertEqual(row.count, shown, row.name)
+            # the OBD2 and module views still show the same codes, only once per unit
+            obd_groups = group_dtcs(result.dtcs, tr, str)
+            mod_groups = group_dtcs(module_dtcs(result.modules), tr, str, kinds=MODULE_KINDS)
+            seen = {(r.code, g.kind) for g in obd_groups + mod_groups for m in g.modules
+                    for r in m.codes}
+            merged = {(d.code, d.kind) for row in summary.rows for d in row.codes}
+            self.assertEqual(seen, merged)
 
     def test_partial_when_a_module_cannot_be_read(self):
         refuse_codes(self.bus.abs.diag)
@@ -165,9 +166,13 @@ class QuickScanTests(ScanTestBase):
                           side_effect=ObdError("refused", key="codes_refused")):
             result = self.scan(self.toyota)
         self.assertEqual(qs.scan_outcome(result), qs.PARTIAL)
-        rows = self.summary(result, self.toyota).section("obd")
+        rows = [r for r in self.summary(result, self.toyota).rows if r.obd_ecu is not None]
         self.assertTrue(rows)
-        self.assertTrue(all(r.result == qs.SYS_ERROR for r in rows))
+        # OBD2 could not be read; a unit the module scan read still shows its codes
+        for r in rows:
+            expected = qs.SYS_FAULTS if r.module_count else qs.SYS_ERROR
+            self.assertEqual(r.result, expected, r.name)
+        self.assertTrue(any(r.result == qs.SYS_FAULTS for r in rows))
         self.assertTrue(all(self.tr("errors.codes_refused") in r.note for r in rows))
 
     def test_no_response_from_the_car(self):
@@ -179,11 +184,11 @@ class QuickScanTests(ScanTestBase):
         self.assertTrue(result.connection_lost)
         self.assertEqual(qs.scan_outcome(result), qs.FAILED)
         summary = self.summary(result, self.toyota)
-        obd_rows = summary.section("obd")
+        obd_rows = [r for r in summary.rows if r.obd_ecu is not None]
         self.assertTrue(obd_rows)
         self.assertTrue(all(r.result == qs.SYS_NO_ANSWER for r in obd_rows))
         self.assertTrue(all(r.result == qs.SYS_NOT_SCANNED
-                            for r in summary.section("modules")))
+                            for r in summary.rows if r.obd_ecu is None))
         self.assertEqual(summary.answered, 0)            # nothing replied
         self.assertEqual(summary.total(), 0)
 
@@ -234,6 +239,9 @@ class QuickScanWindowTests(unittest.TestCase):
         self.env = patch.dict(os.environ, {"CARDIAG_SETTINGS_DIR": self.tmp.name})
         self.env.start()
         from cardiag.gui import app as app_mod
+        offline = patch.object(app_mod.App, "internet_check", staticmethod(lambda: False))
+        offline.start()
+        self.addCleanup(offline.stop)
         with patch.object(app_mod, "list_devices", return_value=[]):
             self.app = app_mod.App(self.root, {"language": "en"})
 
@@ -288,7 +296,6 @@ class QuickScanWindowTests(unittest.TestCase):
         app = self.app
         self.assertEqual(app.session.state, qs.COMPLETE)
         self.assertEqual(self.rows(), ["obd:7E8", "obd:7E9"])
-        self.assertFalse(app.systems_tree.exists("section:modules"))
         self.assertIsNone(app.module_results)
         # a click selects a system; Enter System opens its codes, without a new scan
         app.systems_tree.selection_set("obd:7E8")
@@ -297,8 +304,9 @@ class QuickScanWindowTests(unittest.TestCase):
         self.assertEqual(app.selected_system, "obd:7E8")
         self.assertEqual(app.autoscan.topology.selected, "obd:7E8")
         app.enter_btn.invoke()
-        self.assertEqual(app.nb.select(), str(app.codes_tab))
-        self.assertEqual(app.menu.active, "units")
+        self.assertEqual(app.nb.select(), str(app.vehicle_tab))
+        self.assertEqual(app.open_unit, "obd:7E8")
+        self.assertEqual(app.menu.active, "auto_scan")
         self.assertIsNotNone(app_mod)
 
     def test_toyota_quick_scan_and_open_a_module(self):
@@ -306,15 +314,19 @@ class QuickScanWindowTests(unittest.TestCase):
         self.scan()
         app = self.app
         self.assertEqual(app.session.state, qs.COMPLETE)
-        self.assertTrue(app.systems_tree.exists("section:modules"))
+        engine = next(m for m in app.brand.modules if m.role == "engine")
+        # the engine answers OBD2 and the module scan: one row, not two
+        self.assertNotIn("obd:7E8", self.rows())
+        self.assertIn(f"modules:{engine.uid:X}", self.rows())
         abs_uid = next(m.uid for m in app.brand.modules if m.role == "abs")
         with patch("cardiag.quickscan.run_module_scan",
                    side_effect=AssertionError("no rescan on click")):
             app.systems_tree.selection_set(f"modules:{abs_uid:X}")
             self.root.update()
             app.enter_system()
-        self.assertEqual(app.nb.select(), str(app.modules_tab))
-        self.assertEqual(app.module_tree.selection(), (str(abs_uid),))
+        self.assertEqual(app.open_unit, f"modules:{abs_uid:X}")
+        self.assertEqual({d.code for d in app.autoscan.rows[app.open_unit].codes},
+                         {"C1241", "C0200-1C", "U0100"})
         summary = app._summary()
         self.assertIn(str(summary.total()), app.autoscan.total_var.get())
 

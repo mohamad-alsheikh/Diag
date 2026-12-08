@@ -123,8 +123,10 @@ class CodesView(ScrollableFrame):
                             foreground=MUTED).pack(anchor=self.anchor, padx=20, pady=4)
                 continue
             for m in g.modules:
-                self._label(box, m.label, font=("Segoe UI", 10, "bold"), foreground="#333333").pack(
-                    anchor=self.anchor, padx=14, pady=(6, 2))
+                if m.label:            # one control unit's codes need no module heading
+                    self._label(box, m.label, font=("Segoe UI", 10, "bold"),
+                                foreground="#333333").pack(anchor=self.anchor, padx=14,
+                                                           pady=(6, 2))
                 for row in m.codes:
                     line = tk.Frame(box, background="#ffffff")
                     line.pack(fill="x", padx=(28, 8) if not self.rtl else (8, 28), pady=1)

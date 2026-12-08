@@ -1,8 +1,8 @@
 """Where each system box goes in the Auto scan "Topology" view.
 
 Every system of the Quick Scan summary becomes a box under an "OBD" box (the
-connector in the car). Boxes are grouped by section (OBD2 systems, then the
-brand's modules) and laid out in rows that fit the width. In Arabic the whole
+connector in the car). All control units form one group (a unit that answers
+OBD2 and the module scan is one box), laid out in rows that fit the width. In Arabic the whole
 picture is mirrored: the first box of a row is on the right.
 
 The lines only say "this system is reached through the OBD connector". They are
@@ -121,9 +121,10 @@ def layout(summary: ScanSummary, width: int, rtl: bool = False,
     """Place the boxes for a canvas 'width' pixels wide.
 
     titles: group key -> title shown above that group (e.g. the section names).
-    group_by: which group a node belongs to; by default its section."""
+    group_by: which group a node belongs to; by default all control units are
+    one group (one list: OBD2 and module scan are not shown apart)."""
     by_bus = group_by is not None
-    group_by = group_by or (lambda n: n.section)
+    group_by = group_by or (lambda n: None)
     titles = titles or {}
     width = max(width, BOX_W + 2 * MARGIN)
     cols = max(1, (width - 2 * MARGIN + GAP_X) // (BOX_W + GAP_X))

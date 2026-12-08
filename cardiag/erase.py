@@ -30,7 +30,8 @@ log = logging.getLogger("cardiag.erase")
 
 @dataclass
 class ErasePlan:
-    obd_systems: list[str] = field(default_factory=list)     # names of OBD2 systems with codes
+    systems: list[str] = field(default_factory=list)         # control units with codes, once each
+    obd_systems: list[str] = field(default_factory=list)     # of those, the ones with OBD2 codes
     modules: list[ModuleResult] = field(default_factory=list)  # brand modules with codes
     counts: dict[str, int] = field(default_factory=dict)     # system name -> codes now
 
@@ -48,25 +49,31 @@ class ErasePlan:
 
     @property
     def system_count(self) -> int:
-        return len(self.obd_systems) + len(self.modules)
+        return len(self.systems)
 
 
 def plan_quick_erase(summary: ScanSummary, module_results: list[ModuleResult] | None
                      ) -> ErasePlan:
-    """Which systems Quick Erase would clear: those the summary shows with codes."""
+    """Which systems Quick Erase would clear: those the summary shows with codes.
+
+    One control unit can need both clears: the engine ECU, for example, has
+    codes through OBD2 (Mode 04) and through the module scan (module clear)."""
     plan = ErasePlan()
     modules = {r.module.uid: r for r in module_results or ()}
     for row in summary.rows:
         if row.result != SYS_FAULTS or not row.count:
             continue
-        if row.section == "obd":
+        clears = False
+        if row.obd_ecu is not None and row.obd_count:
             plan.obd_systems.append(row.name)
-        else:
-            r = modules.get(row.target)
-            if r is None or r.status != OK or r.protocol is None:
-                continue
+            clears = True
+        r = modules.get(row.module_uid) if row.module_uid is not None else None
+        if r is not None and row.module_count and r.status == OK and r.protocol is not None:
             plan.modules.append(r)
-        plan.counts[row.name] = row.count
+            clears = True
+        if clears:
+            plan.systems.append(row.name)
+            plan.counts[row.name] = row.count
     return plan
 
 

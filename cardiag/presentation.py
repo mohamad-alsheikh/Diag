@@ -256,6 +256,56 @@ def battery_no_power(volts) -> bool:
     return volts is not None and is_number(volts) and volts <= 0
 
 
+# ---------------------------------------------------------------- one control unit
+UNIT_KINDS = ("Stored", "Pending", "Permanent", "History")
+
+
+def unit_code_groups(row, tr: Translator) -> list[KindGroup]:
+    """The codes of one control unit (quickscan.SystemRow, OBD2 and module
+    codes already merged): stored and pending always, permanent and history
+    only when the unit has them. No module heading: it is one unit."""
+    present = {d.kind for d in row.codes}
+    kinds = [k for k in UNIT_KINDS if k in ("Stored", "Pending") or k in present]
+    return group_dtcs(row.codes, tr, lambda _: "", kinds=kinds,
+                      help_prefix="autoscan.group_help.", title_prefix="autoscan.group_title.")
+
+
+def unit_status_text(row, tr: Translator) -> str:
+    """'Faults found - 4 codes' under the unit's name."""
+    text = tr(f"summary.result.{row.result}")
+    if row.count is not None:
+        one = "_one" if row.count == 1 else ""
+        text = tr("autoscan.unit_status", result=text,
+                  codes=tr(f"autoscan.unit_codes{one}", count=row.count))
+    return text
+
+
+# battery icon in the step 3 header
+BATTERY_OK, BATTERY_LOW, BATTERY_BAD = "ok", "low", "bad"
+BATTERY_COLORS = {BATTERY_OK: "#16a34a", BATTERY_LOW: "#ea580c", BATTERY_BAD: "#dc2626"}
+
+
+def battery_level(volts) -> str:
+    """Green above 12.0 V, orange from 11.5 to 12.0 V, red below 11.5 V or
+    when there is no reading."""
+    if volts is None or not is_number(volts) or volts < 11.5:
+        return BATTERY_BAD
+    return BATTERY_LOW if volts <= 12.0 else BATTERY_OK
+
+
+def header_tips(tr: Translator, volts, vci_name: str | None, online: bool | None
+                ) -> dict[str, str]:
+    """Hover texts of the three header icons. vci_name is None when no
+    interface is connected; online is None until the first check is done."""
+    level = battery_level(volts)
+    value = battery_text(volts, tr)
+    battery = (tr("header.battery_none") if value == "--"
+               else tr(f"header.battery_{level}", value=value))
+    vci = tr("header.vci_on", name=vci_name) if vci_name else tr("header.vci_off")
+    net = {True: "header.net_on", False: "header.net_off", None: "header.net_checking"}[online]
+    return {"battery": battery, "vci": vci, "internet": tr(net)}
+
+
 # ---------------------------------------------------------------- clear codes
 def clear_explanation(tr: Translator) -> list[tuple[str, str]]:
     """Paragraphs for the clear-codes dialog as (style, text): style is
@@ -279,10 +329,7 @@ def quick_erase_body(plan, tr: Translator) -> list[tuple[str, str]]:
     will be cleared, the airbag warning when the airbag module is one of them,
     and what is erased / what stays (as in the single clear dialogs)."""
     body = [("intro", tr("erase.intro", count=plan.system_count))]
-    for name in plan.obd_systems:
-        body.append(("item", tr("erase.item", system=name, count=plan.counts.get(name, 0))))
-    for r in plan.modules:
-        name = r.module.name(tr.lang)
+    for name in plan.systems:          # one line per control unit, even with two clears
         body.append(("item", tr("erase.item", system=name, count=plan.counts.get(name, 0))))
     if plan.includes_airbag:
         body.append(("warning", tr("clear.airbag_warning")))

@@ -262,10 +262,12 @@ class ReportModelTests(unittest.TestCase):
         statuses = {row.status for g in r.dtc_groups for row in g.rows}
         self.assertTrue({"Active", "Stored", "Pending", "Permanent", "History"} <= statuses)
         # OBD2 codes have no "failing now" bit, so they are never marked Active
-        obd_groups = [g for g in r.dtc_groups
-                      if g.system in {row.name for row in snapshot().summary.section("obd")}]
-        self.assertTrue(obd_groups)
-        self.assertNotIn("Active", {row.status for g in obd_groups for row in g.rows})
+        dtcs = [Dtc("P0301", "Stored", 0x7E8), Dtc("P0420", "Pending", 0x7E8)]
+        summary = qs.build_summary({"ecus": [(0x7E8, "ECM", "engine", None)]}, dtcs, None,
+                                   None, None, tr)
+        obd_only = build_report(SessionSnapshot(summary=summary, dtcs=dtcs), tr, False, now=NOW)
+        self.assertTrue(obd_only.dtc_groups)
+        self.assertNotIn("Active", {row.status for g in obd_only.dtc_groups for row in g.rows})
 
     def test_duplicate_codes_are_counted_once(self):
         tr = Translator("en")
@@ -443,6 +445,9 @@ class SaveReportWindowTests(WindowTestBase):
         from cardiag.brand_index import find_brand
         from cardiag.gui import app as app_mod
         self.app_mod = app_mod
+        offline = patch.object(app_mod.App, "internet_check", staticmethod(lambda: False))
+        offline.start()
+        self.addCleanup(offline.stop)
         with patch.object(app_mod, "list_devices", return_value=[]):
             self.app = app_mod.App(self.root, {"language": "en"})
         app = self.app

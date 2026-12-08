@@ -18,10 +18,9 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 from .. import __version__
-from ..diag import MODULE_KINDS
 from ..i18n import Translator
-from ..presentation import KIND_ORDER, dtc_description
-from ..quickscan import SYS_FAULTS, SYS_OK, ScanSummary
+from ..presentation import dtc_description
+from ..quickscan import ALL_KINDS, SYS_FAULTS, SYS_OK, ScanSummary
 from ..vin import make_for_vin, year_from_vin
 from .details import ODO_TECHNICIAN, ODO_VEHICLE, ReportDetails, format_km, odometer_for_report
 
@@ -179,36 +178,22 @@ def build_report(snap: SessionSnapshot, tr: Translator, include_vin: bool,
         (tr("report.repair_order"), d.repair_order or DASH)])
 
     # ---------------------------------------------------------- systems + DTCs
+    # The same combined list as the Auto scan page: one row per control unit,
+    # OBD2 and module codes merged, so the counts always match the window.
     summary = snap.summary
-    modules = {r.module.uid: r for r in (snap.modules or [])}
     systems: list[SystemLine] = []
     groups: list[DtcGroup] = []
-    for section in ("obd", "modules"):
-        rows = summary.section(section)
-        if not rows:
+    for row in summary.rows:
+        systems.append(SystemLine("system", row.name, row.address, row.result, row.count,
+                                  _status_text(row, tr)))
+        if row.result != SYS_FAULTS:
             continue
-        if section == "obd":
-            heading = tr("summary.section_obd", codes=summary.total("obd"))
-        else:
-            heading = tr("summary.section_modules", brand=snap.brand_name or DASH,
-                         codes=summary.total("modules"))
-        systems.append(SystemLine("section", heading))
-        for row in rows:
-            systems.append(SystemLine("system", row.name, row.address, row.result, row.count,
-                                      _status_text(row, tr)))
-            if row.result != SYS_FAULTS:
-                continue
-            if section == "obd":
-                lines = _lines([x for x in snap.dtcs or () if x.ecu_id == row.target],
-                               KIND_ORDER, tr)
-            else:
-                r = modules.get(row.target)
-                lines = _lines(r.dtcs if r else (), MODULE_KINDS, tr)
-            one = "_one" if len(lines) == 1 else ""
-            groups.append(DtcGroup(tr(f"report.dtc_group{one}", system=row.name,
-                                      count=len(lines)),
-                                   row.name, tr(f"report.dtc_count{one}", count=len(lines)),
-                                   lines))
+        lines = _lines(row.codes, ALL_KINDS, tr)
+        one = "_one" if len(lines) == 1 else ""
+        groups.append(DtcGroup(tr(f"report.dtc_group{one}", system=row.name,
+                                  count=len(lines)),
+                               row.name, tr(f"report.dtc_count{one}", count=len(lines)),
+                               lines))
     code_count = sum(len(g.rows) for g in groups)
     system_count = sum(1 for s in systems if s.kind == "system")
     if code_count:
