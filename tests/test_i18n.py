@@ -18,7 +18,8 @@ from cardiag.settings import load_settings, save_settings
 
 ROOT = Path(__file__).resolve().parent.parent
 PREFIXES = ("app|lang|bar|device|tab|vehicle|mil|ecu|kind|codes|live|log|status|dialog|"
-            "battery|interval|clear|report|errors|unit|modules|search|home|session|summary|connect|vin")
+            "battery|interval|clear|report|errors|unit|modules|search|home|session|summary|connect|vin|"
+            "menu|autoscan|action|erase|header|footer|unitpage")
 KEY_IN_CODE = re.compile(r"""["']((?:%s)\.[a-z0-9_.]*[a-z0-9_])["']""" % PREFIXES)
 
 
@@ -45,7 +46,7 @@ class TranslationFileTests(unittest.TestCase):
                 self.assertTrue(text.strip(), f"{lang}:{key} is empty")
 
     def test_arabic_file_is_arabic(self):
-        for key in ("app.title", "codes.read", "clear.intro", "report.title"):
+        for key in ("app.title", "codes.read", "clear.intro", "report.title_generic"):
             self.assertTrue(has_arabic(self.ar[key]), key)
 
     def test_every_key_used_in_code_exists(self):

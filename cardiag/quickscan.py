@@ -13,7 +13,7 @@ No window code here, so all of it is tested with the simulator.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from threading import Event
 from typing import Callable
 
@@ -21,6 +21,7 @@ from .diag import ERROR, MODULE_KINDS, NO_ANSWER, NOT_SCANNED, OK, ModuleResult
 from .diag import scan_modules as run_module_scan
 from .i18n import Translator
 from .obd import ObdClient, ObdCommunicationError, ObdError
+from .obd.dtc import Dtc
 from .presentation import KIND_ORDER, module_label, module_status_text
 
 log = logging.getLogger("cardiag.quickscan")
@@ -78,6 +79,20 @@ class QuickScanResult:
 def scan_steps(brand) -> tuple[str, ...]:
     """The steps Quick Scan runs: the module scan only for a brand with module data."""
     return (IDENTIFY, OBD_CODES, MODULES) if brand is not None else (IDENTIFY, OBD_CODES)
+
+
+def progress_fraction(step: str, n: int, total: int, steps: tuple[str, ...]) -> float:
+    """How far the scan is (0..1) when 'step' starts, for the progress bar.
+    For the module step, n is the module about to be read (1..total)."""
+    if MODULES not in steps:
+        return {IDENTIFY: 0.0, OBD_CODES: 0.5}.get(step, 1.0)
+    if step == IDENTIFY:
+        return 0.0
+    if step == OBD_CODES:
+        return 0.1
+    if step == MODULES and total:
+        return 0.2 + 0.8 * max(0, n - 1) / total
+    return 1.0
 
 
 def run_quick_scan(obd: ObdClient, bus, brand, identify: Callable[[ObdClient], dict],
@@ -166,22 +181,52 @@ SYS_NOT_SCANNED = "not_scanned"
 SYS_ERROR = "error"           # answered, but its codes could not be read
 
 
+ALL_KINDS = ("Stored", "Pending", "Permanent", "History")   # OBD2 and module kinds
+# when OBD2 and the module scan disagree about one control unit, the more
+# important result wins
+RESULT_RANK = (SYS_FAULTS, SYS_ERROR, SYS_OK, SYS_NO_ANSWER, SYS_NOT_SCANNED)
+
+
 def code_count(dtcs, kinds, ecu_id: int | None = None) -> int:
     """Codes as the details list shows them: one row per code, type and module."""
     return len({(d.code, d.kind, d.ecu_id) for d in dtcs
                 if d.kind in kinds and (ecu_id is None or d.ecu_id == ecu_id)})
 
 
+def merge_codes(*lists, ecu_id: int) -> list:
+    """One list of a control unit's codes from OBD2 and the module scan:
+    a code with the same type is kept once ('active' if either said so)."""
+    out: dict[tuple[str, str], Dtc] = {}
+    for dtcs in lists:
+        for d in dtcs or ():
+            if d.kind not in ALL_KINDS:
+                continue
+            key = (d.code, d.kind)
+            if key in out:
+                out[key].active = out[key].active or getattr(d, "active", False)
+            else:
+                out[key] = replace(d, ecu_id=ecu_id, active=getattr(d, "active", False))
+    return list(out.values())
+
+
 @dataclass
 class SystemRow:
-    section: str                 # "obd" or "modules"
-    target: int                  # OBD2 reply address, or the module's uid
+    """One control unit. OBD2 and the module scan can both reach the same unit
+    (e.g. the engine ECU answers OBD2 on 7E8 and the module scan on 7E0/7E8):
+    then it is one row with both parts and their codes merged."""
+    section: str                 # "modules" if the brand module list has it, else "obd"
+    target: int                  # the module's uid, or the OBD2 reply address
     name: str
     address: str
     result: str
     count: int | None            # None when the codes were not read
     note: str = ""               # translated, e.g. why reading failed
     answered: bool = False       # the system replied during the scan
+    obd_ecu: int | None = None   # OBD2 reply address, if it answers OBD2
+    module_uid: int | None = None  # brand module, if the module list has it
+    codes: list = field(default_factory=list)   # merged codes, no duplicates
+    obd_count: int | None = None     # codes seen through OBD2 (None: not read / no OBD2)
+    module_count: int | None = None  # codes seen by the module scan
 
     @property
     def key(self) -> str:
@@ -195,6 +240,9 @@ class ScanSummary:
     def section(self, name: str) -> list[SystemRow]:
         return [r for r in self.rows if r.section == name]
 
+    def row(self, key: str | None) -> SystemRow | None:
+        return next((r for r in self.rows if r.key == key), None)
+
     def total(self, section: str | None = None) -> int:
         return sum(r.count or 0 for r in self.rows if section in (None, r.section))
 
@@ -207,13 +255,20 @@ class ScanSummary:
         return sum(1 for r in self.rows if r.answered)
 
 
+def _same_unit(ecu_id: int, module) -> bool:
+    """An OBD2 reply address and a brand module are the same control unit
+    when the module answers on that address (normal addressing only)."""
+    return module.rx_ext is None and module.response_id == ecu_id
+
+
 def build_summary(info: dict | None, dtcs, obd_error_key: str | None,
                   modules: list[ModuleResult] | None, brand, tr: Translator) -> ScanSummary:
-    """Every system that was (or would be) asked, with its result.
+    """Every control unit that was (or would be) asked, with its result, as
+    ONE list: a unit reached by OBD2 and by the module scan is one row.
 
-    OBD2 systems are the modules that answered OBD2 on connect. Brand modules
+    OBD2 units are the modules that answered OBD2 on connect. Brand modules
     come from the module scan, or from the brand file as "not scanned" yet."""
-    summary = ScanSummary()
+    obd_parts: list[tuple[int, str, str, int | None, str, bool, list]] = []
     ecus = list((info or {}).get("ecus") or [])
     known = {e for e, *_ in ecus}
     for d in dtcs or ():
@@ -231,28 +286,56 @@ def build_summary(info: dict | None, dtcs, obd_error_key: str | None,
                 result = SYS_NOT_SCANNED
             note = tr(f"errors.{obd_error_key}") if obd_error_key and tr.has(
                 f"errors.{obd_error_key}") else ""
-            summary.rows.append(SystemRow("obd", ecu_id, label, f"{ecu_id:X}", result, None, note))
+            obd_parts.append((ecu_id, label, result, None, note, False, []))
             continue
-        n = code_count(dtcs, KIND_ORDER, ecu_id)
-        summary.rows.append(SystemRow("obd", ecu_id, label, f"{ecu_id:X}",
-                                      SYS_FAULTS if n else SYS_OK, n, answered=True))
+        own = [d for d in dtcs if d.ecu_id == ecu_id and d.kind in KIND_ORDER]
+        n = code_count(own, KIND_ORDER)
+        obd_parts.append((ecu_id, label, SYS_FAULTS if n else SYS_OK, n, "", True, own))
 
+    module_parts = []
     if brand is not None:
         results = modules if modules is not None else [
             ModuleResult(m, NOT_SCANNED) for m in brand.modules]
         for r in results:
-            m = r.module
-            name = m.name(tr.lang)
             if r.status == OK:
                 n = code_count(r.dtcs, MODULE_KINDS)
-                row = SystemRow("modules", m.uid, name, m.address_text,
-                                SYS_FAULTS if n else SYS_OK, n, answered=True)
+                part = (SYS_FAULTS if n else SYS_OK, n, "", True,
+                        [d for d in r.dtcs if d.kind in MODULE_KINDS])
             elif r.status == ERROR:
-                row = SystemRow("modules", m.uid, name, m.address_text, SYS_ERROR, None,
-                                module_status_text(r, tr), answered=r.answered)
+                part = (SYS_ERROR, None, module_status_text(r, tr), r.answered, [])
             elif r.status == NO_ANSWER:
-                row = SystemRow("modules", m.uid, name, m.address_text, SYS_NO_ANSWER, None)
+                part = (SYS_NO_ANSWER, None, "", False, [])
             else:
-                row = SystemRow("modules", m.uid, name, m.address_text, SYS_NOT_SCANNED, None)
-            summary.rows.append(row)
+                part = (SYS_NOT_SCANNED, None, "", False, [])
+            module_parts.append((r.module, part))
+
+    summary = ScanSummary()
+    used: set[int] = set()
+    for ecu_id, label, result, n, note, answered, own in obd_parts:
+        match = next(((m, p) for m, p in module_parts
+                      if m.uid not in used and _same_unit(ecu_id, m)), None)
+        if match is None:
+            summary.rows.append(SystemRow("obd", ecu_id, label, f"{ecu_id:X}", result, n, note,
+                                          answered, obd_ecu=ecu_id, codes=list(own),
+                                          obd_count=n))
+            continue
+        m, (m_result, m_n, m_note, m_answered, m_codes) = match
+        used.add(m.uid)
+        codes = merge_codes(own, m_codes, ecu_id=m.uid)
+        best = min((result, m_result), key=RESULT_RANK.index)
+        counted = n is not None or m_n is not None
+        if best == SYS_FAULTS or (counted and best == SYS_OK):
+            best = SYS_FAULTS if codes else SYS_OK
+        summary.rows.append(SystemRow(
+            "modules", m.uid, m.name(tr.lang), m.address_text, best,
+            len(codes) if counted else None,
+            " / ".join(x for x in (note, m_note) if x), answered or m_answered,
+            obd_ecu=ecu_id, module_uid=m.uid, codes=codes, obd_count=n, module_count=m_n))
+    for m, (m_result, m_n, m_note, m_answered, m_codes) in module_parts:
+        if m.uid in used:
+            continue
+        summary.rows.append(SystemRow("modules", m.uid, m.name(tr.lang), m.address_text,
+                                      m_result, m_n, m_note, m_answered, module_uid=m.uid,
+                                      codes=merge_codes(m_codes, ecu_id=m.uid),
+                                      module_count=m_n))
     return summary

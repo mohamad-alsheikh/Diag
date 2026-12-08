@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import time
 import tkinter as tk
+from tkinter import font as tkfont
 from tkinter import ttk
 
 from ..i18n import Translator
@@ -123,8 +124,10 @@ class CodesView(ScrollableFrame):
                             foreground=MUTED).pack(anchor=self.anchor, padx=20, pady=4)
                 continue
             for m in g.modules:
-                self._label(box, m.label, font=("Segoe UI", 10, "bold"), foreground="#333333").pack(
-                    anchor=self.anchor, padx=14, pady=(6, 2))
+                if m.label:            # one control unit's codes need no module heading
+                    self._label(box, m.label, font=("Segoe UI", 10, "bold"),
+                                foreground="#333333").pack(anchor=self.anchor, padx=14,
+                                                           pady=(6, 2))
                 for row in m.codes:
                     line = tk.Frame(box, background="#ffffff")
                     line.pack(fill="x", padx=(28, 8) if not self.rtl else (8, 28), pady=1)
@@ -209,7 +212,16 @@ class LiveGraph(tk.Canvas):
         if w < 120 or h < 80:
             return
         x0, x1 = self.PAD_L, w - self.PAD_R
-        y0, y1 = self.PAD_T, h - self.PAD_B
+        # the two value titles; on a narrow graph they are on two lines, not on top of each other
+        legend = []
+        for idx, s in enumerate(self.series):
+            if s:
+                last = s["buf"].points[-1][1] if s["buf"].points else None
+                legend.append((idx, f"{s['label']}: {format_value(last) if last is not None else '--'}"
+                                    f" {s['unit']}".strip()))
+        bold = tkfont.Font(family="Segoe UI", size=9, weight="bold")
+        stacked = len(legend) == 2 and (sum(bold.measure(t) for _, t in legend) + 16 > x1 - x0)
+        y0, y1 = self.PAD_T + (14 if stacked else 0), h - self.PAD_B
         self.create_rectangle(x0, y0, x1, y1, outline="#c8c8c8")
         active = [s for s in self.series if s]
         if not active:
@@ -226,19 +238,14 @@ class LiveGraph(tk.Canvas):
         self.create_text(x1 + 10, y1 + 13, text=self.tr.ui(sec), anchor="w", fill=MUTED,
                          font=("Segoe UI", 8))
 
-        # legend
-        lx = x0
-        for idx, s in enumerate(self.series):
-            if not s:
-                continue
+        # legend: line 1 on the left, line 2 on the right (or below it when narrow)
+        for idx, text in legend:
             color = self.COLORS[idx]
-            last = s["buf"].points[-1][1] if s["buf"].points else None
-            text = f"{s['label']}: {format_value(last) if last is not None else '--'} {s['unit']}".strip()
             if idx == 1:
-                self.create_text(x1, 14, text=self.tr.ui(text), anchor="e", fill=color,
-                                 font=("Segoe UI", 9, "bold"))
+                self.create_text(x1, 28 if stacked else 14, text=self.tr.ui(text), anchor="e",
+                                 fill=color, font=("Segoe UI", 9, "bold"))
             else:
-                self.create_text(lx, 14, text=self.tr.ui(text), anchor="w", fill=color,
+                self.create_text(x0, 14, text=self.tr.ui(text), anchor="w", fill=color,
                                  font=("Segoe UI", 9, "bold"))
 
         any_data = False

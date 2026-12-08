@@ -99,22 +99,62 @@ click **Connect**, then **Continue**.
     WMI lists are in `index.json`; they are not yet checked on real cars.
   * No VIN at all? **Continue without VIN** goes on after a warning.
   * **Continue** opens step 3. The connection stays open.
+* **Step 3 layout:** a menu on the side (on the right in Arabic) with
+  **Auto scan**, **Control units**, **Live data** and **Report** (and the
+  **Session log** at the bottom). There is no service, coding or programming
+  entry: CarDiag only reads. The footer is one line: the VIN, the brand and
+  year and the warning light, then the buttons. **Report**, **Quick Erase**,
+  **Fault Scan** (scan again), **Stop** and **Enter System** are shown only
+  on the Auto scan page. **Back (Esc)** is on every page. On a narrow window
+  the warning light is hidden first; if the VIN still does not fit, it moves
+  to its own line above the buttons. The protocol is shown when you hover
+  over the VCI icon.
+* **Status icons** at the top, side by side:
+  * **Battery** with the voltage: green above 12.0 V, orange from 11.5 to
+    12.0 V, red below 11.5 V or when there is no reading.
+  * **VCI** (the cable): filled when the J2534 interface is connected. Hover
+    over it to see the cable name (for example TOPDON RLink).
+  * **Internet**: whether this computer is online. CarDiag only opens a
+    connection to Windows' own test address (`www.msftconnecttest.com`) and
+    closes it: no data is sent, so no car or customer data leaves the
+    computer. It checks once every 30 seconds, in the background.
 * **Back** (or **Esc**): step 3 goes back to step 2 and stays connected. If
   Quick Scan is running, it stops first and keeps the results already collected.
   Step 2 goes back to the brands and disconnects first.
 * **Quick Scan:** entering step 3 starts Quick Scan automatically. It reads the vehicle
   information, the OBD2 fault codes (stored, pending, permanent) and, for
-  Toyota, every module in the brand file. **Stop** ends it after the current
-  step. It only reads: it sends no new kinds of requests. In generic OBD2 mode
-  it never asks the modules.
-  * The bar above the tabs shows the state (not connected, connecting,
+  Toyota, every module in the brand file. **Fault Scan** runs it again;
+  **Stop** (next to it) ends it after the current step. It only reads: it
+  sends no new kinds of requests. In generic OBD2 mode it never asks the
+  modules.
+  * The bar at the top shows the state (not connected, connecting,
     connected, identifying, scanning, complete, partial, failed), what is
     happening, and what to do next.
-  * The **Vehicle** tab shows the vehicle info, then **Systems scanned**: every
-    system the scan asked, with its result: no codes (green), codes found (red,
-    with the count), no answer (grey), could not read (orange) or not scanned.
-    "No answer" does not mean the car has no such system. Click a system to
-    open its codes or module details; this does not scan again.
+  * **One list of control units.** OBD2 and the module scan are not shown
+    apart. A unit that answers both (for example the engine ECU on 7E0/7E8,
+    or the transmission on 7E1/7E9) is one row, with its codes merged and
+    each code shown once. A code that is both stored and permanent is shown
+    once as each. Topology, List, Quick Erase and the report all use this
+    list, so their counts always match.
+  * **Auto scan** has two views of that list. **Topology** draws each
+    control unit as a box under an "OBD" box: green = no codes, red = codes
+    (with the count in a bubble), grey = no answer, orange = could not read,
+    blue = not scanned. **List** shows one large row per unit: its name
+    first, then the result and the number of codes. The total number of
+    codes and the scan progress are at the top right.
+    "No answer" does not mean the car has no such system.
+  * The lines in Topology only show that each system is reached through the
+    OBD connector. They are not the car's real buses (CAN, K-CAN, ...): that
+    needs per-model data we have not checked yet.
+  * In **List**, click a control unit to open it. In **Topology**, click a
+    box to select it, then double-click it or press **Enter System**. The
+    unit opens on its **Fault codes** (see **Control units** below).
+    **Back to Auto scan** (or **Esc**) returns. This does not scan again.
+  * **Quick Erase** clears the codes in every system that has codes, in one
+    go: the battery check, one confirmation that lists the systems (with the
+    airbag warning when the airbag module is one of them), then the same
+    clear requests as the single clears. Then it reads the codes again and
+    shows what is left. Systems whose codes could not be read are not touched.
   * If the car stops answering, the scan stops, the cable is released, and
     the systems not reached are shown as "not scanned".
 * **Language:** Arabic by default. Switch with the box at the top (العربية /
@@ -126,32 +166,70 @@ click **Connect**, then **Continue**.
   Arabic titles use one fixed word for each term (see `glossary_ar.json`). For a
   code with only English text, the Arabic window shows the English text with a
   note.
-* **Search a code online:** click a code (in **Fault codes** or **Modules**),
-  then **Search Google** or **Search YouTube**. Your web browser opens with
+* **Control units:** every control unit of the scan as a tile, like the brand
+  tiles on the first screen. It is the same list as Auto scan, so the engine is
+  one tile. Each tile shows the unit's name, its status colour (the Topology
+  colours) and the number of codes. The tiles fill the window width; in
+  Arabic they start on the right. Click a tile to open the unit:
+  * The header shows the name, the status and the address, with
+    **Back to control units** (or **Esc**).
+  * A small menu (on the left in English, on the right in Arabic) has three
+    parts. Opening them sends nothing to the car:
+    * **ECU information:** what the scan read: name, address, protocol
+      (UDS, KWP on CAN, OBD2), the reply address and ECU name from OBD2
+      (Mode 09), the module's identification, and whether its data is
+      checked on a real car.
+    * **Fault codes:** the unit's codes (stored, pending, permanent,
+      history), each shown once. **Clear this unit's codes** uses the same
+      battery check and confirmation as the other clears, with the airbag
+      warning for the airbag module. For a unit with OBD2 codes the dialog
+      says that the OBD2 clear reaches all engine and emission units at once.
+    * **Live data:** for a unit that answers OBD2 (the engine, and the
+      transmission if it answers), the OBD2 live data of that unit. Other
+      modules say "Live data for this unit is not available yet": we have no
+      checked data for them.
+* **Search a code online:** on a unit's **Fault codes**, click a code, then
+  **Search Google** or **Search YouTube**. Your web browser opens with
   the code and the car's make and model year, for example
   `P0171 Toyota 2015`. The make and year come from the VIN (the WMI list in
-  `index.json`). In **Modules**, the brand data gives
-  the make if the VIN does not. If the make is unknown, the search uses the
-  code and its English title. Tick
+  `index.json`). Otherwise the brand you picked gives the make. If the make is
+  unknown, the search uses the code and its English title. Tick
   **Search in Arabic** to search in Arabic. The VIN itself is never sent.
-* **Live data:** pick values on the side list, click **Start**. The table shows
-  value, unit, min and max. Choose one or two values under the table to draw them
-  on the graph (last 60 seconds). The cycle interval is 0.2 s minimum by default;
-  if a vehicle rejects a multi-PID reply, the app falls back to single-PID requests.
-* **Save report…** writes a PDF with date, battery voltage, codes and a live-data
-  snapshot. It asks first whether to include the VIN, since reports may be shared.
-* **Clear codes…** first checks the battery (warns below 12.0 V or if unknown), then
-  explains what will be erased (codes, freeze frame data, readiness monitors) and
-  that permanent codes stay until the car confirms the repair.
-* **Modules** tab (Toyota / Lexus for now): **Scan modules** asks every module in
-  the brand file (engine, transmission, ABS, airbag, body, cluster) whether it is
-  there, finds out whether it speaks UDS or "KWP2000 on CAN", and reads its fault
-  codes (stored, pending, history) and identification. A module that does not
-  answer is shown in grey: not every car has every module. Addresses that have
-  not been confirmed on a real car are marked **Unverified** (yellow rows).
-  **Clear this module's codes…** uses the same battery check and confirmation as
-  the OBD2 clear, and only touches the selected module. Module codes are also in
-  the PDF report.
+* **Live data** (the menu item opens the engine's page on Live data): pick
+  values on the side list, click **Start**. The table shows value, unit, min
+  and max. Choose one or two values under the table to draw them on the graph
+  (last 60 seconds). The cycle interval is 0.2 s minimum by default; if a
+  vehicle rejects a multi-PID reply, the app falls back to single-PID requests.
+* **Report** (menu or bottom button) writes a PDF diagnostic report, titled with the brand you
+  picked (for example "Toyota Vehicle Diagnostic Report"). In order it shows:
+  vehicle information (make, year, VIN, odometer, license plate), customer
+  information, device information (app, J2534 cable, report ID, repair order
+  number), "Systems scanned" (the same control-unit list as Auto scan), the fault
+  codes grouped by system with their status (Active, Stored, Pending, Permanent,
+  History), then technician notes, signature lines and a short disclaimer.
+  Every page has a line with the vehicle, the test time and the report ID, and
+  "Page n of N".
+  * First a small **Report details** window opens. Plate, customer name and
+    phone, technician, repair order number and notes are all optional; an empty
+    field shows as "-". They are kept until you go back to the brand screen.
+  * **Odometer:** if the car reports it (OBD2 PID A6, read only), the field is
+    filled and locked, and the report says "read from vehicle". Many cars do not
+    report it; then you can type it from the dashboard, and the report says
+    "entered by technician".
+  * "Active" means the module said the fault is present right now (UDS modules
+    only). OBD2 codes have no such flag, so they show Stored / Pending / Permanent.
+  * It asks whether to include the VIN, since reports may be shared.
+* **Clearing codes** (Quick Erase, or **Clear this unit's codes**) first checks
+  the battery (warns below 12.0 V or if unknown), then explains what will be
+  erased (codes, freeze frame data, readiness monitors) and that permanent
+  codes stay until the car confirms the repair.
+* **Modules** (Toyota / Lexus for now): Fault Scan asks every module in the
+  brand file (engine, transmission, ABS, airbag, body, cluster) whether it is
+  there, finds out whether it speaks UDS or "KWP2000 on CAN", and reads its
+  fault codes (stored, pending, history) and identification. A module that does
+  not answer is shown in grey: not every car has every module. Addresses that
+  have not been confirmed on a real car say so under **ECU information**.
+  Module codes are also in the PDF report.
 
 ## 3. First test on a real car
 
@@ -213,19 +291,29 @@ diag/
 │  │                          (index.json: the brand list on the first screen,
 │  │                          with WMI codes and brand families)
 │  ├─ brand_index.py          brand list, search filter and tile layout
-│  ├─ quickscan.py            Quick Scan: session states, the scan, the
-│  │                          "systems scanned" summary
+│  ├─ quickscan.py            Quick Scan: session states, the scan, the one
+│  │                          list of control units (OBD2 and modules merged),
+│  │                          scan progress
+│  ├─ topology.py             where each system box goes in the Topology view
+│  ├─ erase.py                Quick Erase: which systems, the clears, re-read
+│  ├─ netcheck.py             internet icon: a connection test, nothing sent
 │  ├─ vin.py                  typed VIN check, make and year from the VIN,
 │  │                          wrong-brand check
 │  ├─ connect_flow.py         step 2: what it shows, when Continue is allowed
 │  ├─ i18n/                   ar.json, en.json + right-to-left text helpers
 │  ├─ presentation.py         code grouping, value formatting (no window needed)
-│  ├─ report/                 session report: model.py (content), pdf.py (drawing)
+│  ├─ report/                 session report: model.py (content), pdf.py (drawing),
+│  │                          details.py (plate, customer, odometer typed by hand)
 │  ├─ settings.py             remembered choices (language, report folder)
 │  ├─ websearch.py            search text and Google / YouTube link for a code
 │  ├─ sim/vehicle.py          pretend car for testing at the desk
 │  ├─ gui/                    the window: app.py, home.py (brand screen),
-│  │                          connect_page.py (step 2), widgets.py, dialogs.py
+│  │                          connect_page.py (step 2), side_menu.py,
+│  │                          autoscan_page.py and topology_view.py (step 3
+│  │                          Auto scan), units_page.py (Control units: tiles
+│  │                          and one unit's page), status_icons.py (battery, VCI and
+│  │                          internet icons), report_form.py (report details
+│  │                          window), widgets.py, dialogs.py
 │  ├─ probe.py                command-line test tool
 │  └─ applog.py               session log files
 ├─ tests/                     automatic tests (use the simulator)

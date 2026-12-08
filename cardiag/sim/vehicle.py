@@ -197,6 +197,7 @@ class SimulatedCanBus(CanBus):
             0x42: lambda: int(14100 + random.randint(-80, 80)).to_bytes(2, "big"),
             0x46: lambda: bytes([40 + 41]),
             0x5C: lambda: bytes([40 + 85]),
+            0xA6: lambda: (1234567).to_bytes(4, "big"),         # 123456.7 km
         }
         self.engine = SimEcu(0x7E0, 0x7E8, "ECM-EngineControl", engine_pids,
                              stored=["P0301", "P0171"], pending=["P0420"], permanent=["P0301"])

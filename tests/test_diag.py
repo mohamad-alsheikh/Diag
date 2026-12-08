@@ -19,12 +19,11 @@ from cardiag.diag import (ERROR, NO_ANSWER, NOT_SCANNED, OK, BlockedServiceError
 from cardiag.diag import services
 from cardiag.diag.brands import list_brands, parse_brand
 from cardiag.diag.client import (MODULE_KINDS, decode_value, kwp_kind, parse_kwp_dtcs,
-                                 parse_uds_dtcs, uds_kind)
+                                 parse_uds_dtc_status, parse_uds_dtcs, uds_kind)
 from cardiag.diag.scan import check_bus, scan_module
 from cardiag.i18n import Translator
 from cardiag.obd import dtc as dtc_mod
 from cardiag.obd.dtc import Dtc, encode_dtc
-from cardiag.obd.pids import MonitorStatus
 from cardiag.presentation import (module_clear_body, module_clear_result_body,
                                   module_display_label, module_row, module_status_text,
                                   module_summary)
@@ -219,6 +218,10 @@ class ParsingTests(unittest.TestCase):
                  + b"\x00\x00\x00\x08")                    # empty code: skipped
         self.assertEqual(parse_uds_dtcs(reply), [("C1241", "Stored"), ("C0200-1C", "Pending"),
                                                  ("U0100", "History")])
+        # testFailed (bit 0) = failing at the time of the test: "Active"
+        self.assertEqual(parse_uds_dtc_status(reply), [
+            ("C1241", "Stored", True), ("C0200-1C", "Pending", False),
+            ("U0100", "History", False)])
         self.assertEqual(parse_uds_dtcs(b"\x59\x02\xFF"), [])
         with self.assertRaises(DiagError) as caught:
             parse_uds_dtcs(b"\x58\x00")
@@ -593,48 +596,49 @@ class ModuleClearWarningTests(unittest.TestCase):
 
 
 class ModuleReportTests(unittest.TestCase):
-    def snapshot(self, **kw):
-        data = dict(vin=None, battery=12.4, protocol="CAN 11-bit 500 kbit/s",
-                    interface="Simulator", mil=MonitorStatus(False, 0), module_labels={},
-                    dtcs=[], live=None, live_time=None)
-        data.update(kw)
-        return SessionSnapshot(**data)
+    """Module results in the report: one DTC group per module with codes, and
+    the systems table built from the same summary as the Vehicle tab."""
+
+    def report(self, lang="en", results=None):
+        from cardiag.quickscan import build_summary
+        brand, fake = fake_results()
+        results = fake if results is None else results
+        tr = Translator(lang)
+        summary = build_summary({}, None, None, results, brand, tr)
+        snap = SessionSnapshot(brand_name="Toyota", summary=summary, modules=results)
+        return brand, summary, build_report(snap, tr, False, now=NOW)
 
     def test_report_model(self):
-        brand, results = fake_results()
-        tr = Translator("en")
-        r = build_report(self.snapshot(brand=brand, modules=results), tr, False, now=NOW)
-        self.assertEqual(r.scan_title, tr("report.scan_title", brand=brand.name("en")))
-        self.assertEqual(len(r.module_rows), 6)
-        self.assertEqual(r.module_rows_answered, [True, True, True, True, False, False])
-        self.assertEqual([g.kind for g in r.module_code_groups], ["Stored", "Pending", "History"])
-        self.assertEqual(r.module_code_groups[1].modules[0].codes[0].code, "C0200-1C")
-        self.assertFalse(r.scan_note)
+        brand, summary, r = self.report()
+        systems = [s for s in r.systems if s.kind == "system"]
+        self.assertEqual(len(systems), 6)
+        self.assertEqual([g.system for g in r.dtc_groups],
+                         [x.module.name("en") for x in fake_results()[1][:2]])
+        abs_rows = r.dtc_groups[1].rows
+        self.assertEqual([x.code for x in abs_rows], ["C1241", "C0200-1C", "U0100"])
+        self.assertEqual([x.status for x in abs_rows], ["Stored", "Pending", "History"])
+        self.assertEqual(r.code_count, summary.total())
 
-    def test_not_scanned_and_no_codes(self):
-        tr = Translator("en")
-        r = build_report(self.snapshot(), tr, False, now=NOW)
-        self.assertEqual(r.scan_note, tr("report.modules_not_scanned"))
+    def test_no_module_codes(self):
         brand, results = fake_results()
         empty = [ModuleResult(x.module, x.status, x.protocol) for x in results]
-        r = build_report(self.snapshot(brand=brand, modules=empty), tr, False, now=NOW)
-        self.assertEqual(r.module_codes_note, tr("report.no_module_codes"))
-        self.assertEqual(r.module_code_groups, [])
+        _, _, r = self.report(results=empty)
+        self.assertEqual(r.dtc_groups, [])
+        self.assertEqual(r.dtc_note, Translator("en")("report.no_codes"))
 
     def test_pdf_has_all_module_codes_in_both_languages(self):
         brand, results = fake_results()
         with tempfile.TemporaryDirectory() as tmp:
             for lang in ("en", "ar"):
                 tr = Translator(lang)
-                path = os.path.join(tmp, f"m_{lang}.pdf")
-                drawn = " ".join(write_pdf(build_report(
-                    self.snapshot(brand=brand, modules=results), tr, False, now=NOW), path))
+                _, _, r = self.report(lang)
+                drawn = " ".join(write_pdf(r, os.path.join(tmp, f"m_{lang}.pdf")))
                 for code in ("P0301", "C1241", "C0200-1C", "U0100"):
                     self.assertIn(code, drawn)
-                for text in (tr("report.scan_title", brand=brand.name(lang)),
-                             brand.modules[2].name(lang), "750/758 ext 40",
-                             tr("modules.unverified"), tr("modules.status.no_answer"),
-                             tr("modules.group_title.History", count=1)):
+                for text in (brand.modules[2].name(lang), "750/758 ext 40",
+                             tr("summary.result.no_answer"), tr("report.status.History"),
+                             tr("report.dtc_group", system=results[1].module.name(lang),
+                                count=3)):
                     self.assertIn(text, drawn)
 
 

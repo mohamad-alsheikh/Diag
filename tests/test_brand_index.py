@@ -141,6 +141,9 @@ class BrandScreenWindowTests(unittest.TestCase):
         self.env = patch.dict(os.environ, {"CARDIAG_SETTINGS_DIR": self.tmp.name})
         self.env.start()
         from cardiag.gui import app as app_mod
+        offline = patch.object(app_mod.App, "internet_check", staticmethod(lambda: False))
+        offline.start()
+        self.addCleanup(offline.stop)
         with patch.object(app_mod, "list_devices", return_value=[]):
             self.app = app_mod.App(self.root, {"language": "en"})
         self.root.update()
@@ -180,21 +183,23 @@ class BrandScreenWindowTests(unittest.TestCase):
     def test_ready_brand_opens_full_app(self):
         self.open_main("toyota")
         self.assertIsNotNone(self.app.brand)
-        self.assertIn(self.app.tr("tab.modules"), self.tabs())
+        self.assertIn(self.app.tr("menu.units"), self.tabs())
+        self.assertTrue(any(k.startswith("modules:") for k in self.app.units_page.rows))
 
     def test_other_brand_opens_generic_obd2(self):
         # Lexus: not ready yet, and the simulator's Toyota VIN is of the same family
         self.open_main("lexus")
         self.assertIsNone(self.app.brand)
-        self.assertNotIn(self.app.tr("tab.modules"), self.tabs())
-        self.assertIn(self.app.tr("tab.codes"), self.tabs())
-        self.assertIn(self.app.tr("tab.live"), self.tabs())
+        # the control units are the OBD2 units only; live data is on their pages
+        self.assertIn(self.app.tr("menu.units"), self.tabs())
+        self.assertFalse(any(k.startswith("modules:") for k in self.app.units_page.rows))
+        self.assertIn("live", self.app.menu.keys())
         self.app.choose_brand(None)                     # ignored: not on the brand screen
         self.assertEqual(self.app.choice.key, "lexus")
 
     def test_escape_goes_back_and_clears_search(self):
         self.open_main(None)                             # Generic OBD2 tile
-        self.assertNotIn(self.app.tr("tab.modules"), self.tabs())
+        self.assertFalse(any(k.startswith("modules:") for k in self.app.units_page.rows))
         self.app._on_escape()                            # step 3 -> step 2
         self.wait(lambda: self.app.screen == "connect")
         self.app._on_escape()                            # step 2 -> brands

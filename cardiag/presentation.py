@@ -256,6 +256,122 @@ def battery_no_power(volts) -> bool:
     return volts is not None and is_number(volts) and volts <= 0
 
 
+# ---------------------------------------------------------------- one control unit
+UNIT_KINDS = ("Stored", "Pending", "Permanent", "History")
+
+
+def unit_code_groups(row, tr: Translator) -> list[KindGroup]:
+    """The codes of one control unit (quickscan.SystemRow, OBD2 and module
+    codes already merged): stored and pending always, permanent and history
+    only when the unit has them. No module heading: it is one unit."""
+    present = {d.kind for d in row.codes}
+    kinds = [k for k in UNIT_KINDS if k in ("Stored", "Pending") or k in present]
+    return group_dtcs(row.codes, tr, lambda _: "", kinds=kinds,
+                      help_prefix="autoscan.group_help.", title_prefix="autoscan.group_title.")
+
+
+def unit_status_text(row, tr: Translator) -> str:
+    """'Faults found - 4 codes' under the unit's name."""
+    text = tr(f"summary.result.{row.result}")
+    if row.count is not None:
+        one = "_one" if row.count == 1 else ""
+        text = tr("autoscan.unit_status", result=text,
+                  codes=tr(f"autoscan.unit_codes{one}", count=row.count))
+    return text
+
+
+def units_count_text(summary, tr: Translator) -> str:
+    """'6 control units - 12 codes' above the Control units tiles."""
+    return tr("unitpage.count", units=len(summary.rows), codes=summary.total())
+
+
+def unit_info_sections(row, result, obd_name: str | None, tr: Translator
+                       ) -> tuple[list[tuple[str, list[tuple[str, str]]]], list[str]]:
+    """ECU information of one control unit, from what was already read (no
+    new request). row: quickscan.SystemRow; result: its ModuleResult or None;
+    obd_name: the ECU name it gave over OBD2 (Mode 09), if any.
+    Returns (sections, notes): sections are (title, [(label, value)]), the
+    notes are muted lines (data source, verified or not)."""
+    dash = "-"
+    protocols = []
+    if result is not None and result.protocol:
+        protocols.append(tr(f"modules.protocol.{result.protocol}"))
+    if row.obd_ecu is not None:
+        protocols.append(tr("unitpage.protocol_obd"))
+    unit = [(tr("unitpage.info_name"), row.name),
+            (tr("unitpage.info_status"), unit_status_text(row, tr)),
+            (tr("unitpage.info_address"), row.address),
+            (tr("unitpage.info_protocol"), " + ".join(protocols) or dash)]
+    sections = [(tr("unitpage.info_unit"), unit)]
+    if row.obd_ecu is not None:
+        sections.append((tr("unitpage.info_obd"), [
+            (tr("unitpage.info_obd_reply"), f"{row.obd_ecu:X}"),
+            (tr("unitpage.info_obd_name"), obd_name or dash)]))
+    notes: list[str] = []
+    if result is not None and result.answered:
+        ident = [(d.name(tr.lang), value) for d, value in result.ident]
+        sections.append((tr("modules.ident_title"), ident))
+        if not ident:
+            notes.append(tr("modules.no_ident"))
+    if result is not None:
+        m = result.module
+        notes.append(tr("unitpage.verified") if m.verified else tr("unitpage.unverified"))
+        notes.append(tr("modules.source", source=m.source))
+        if m.notes:
+            notes.append(m.notes)
+    return sections, notes
+
+
+def live_pids_for(supported: dict, ecu: int | None) -> list[int]:
+    """The live-data PIDs one OBD2 unit said it supports (Mode 01), in order."""
+    if ecu is None:
+        return []
+    return [pid for pid in sorted(supported.get(ecu, ())) if pid in PIDS and PIDS[pid].live]
+
+
+def unit_clear_body(row, module, tr: Translator) -> list[tuple[str, str]]:
+    """Confirmation for "Clear this unit's codes" on the unit page.
+
+    row: the quickscan.SystemRow; module: its brand ModuleDef when the module
+    clear is part of it, else None. The module dialog (with the airbag
+    warning), or the OBD2 dialog, plus a note when the OBD2 clear (Mode 04)
+    is used: it reaches every engine and emission unit at once."""
+    obd = row.obd_ecu is not None and bool(row.obd_count)
+    body = module_clear_body(module, tr) if module is not None else clear_explanation(tr)
+    if obd:
+        body.insert(1, ("warning", tr("unitpage.clear_obd_note")))
+    return body
+
+
+# battery icon in the step 3 header
+BATTERY_OK, BATTERY_LOW, BATTERY_BAD = "ok", "low", "bad"
+BATTERY_COLORS = {BATTERY_OK: "#16a34a", BATTERY_LOW: "#ea580c", BATTERY_BAD: "#dc2626"}
+
+
+def battery_level(volts) -> str:
+    """Green above 12.0 V, orange from 11.5 to 12.0 V, red below 11.5 V or
+    when there is no reading."""
+    if volts is None or not is_number(volts) or volts < 11.5:
+        return BATTERY_BAD
+    return BATTERY_LOW if volts <= 12.0 else BATTERY_OK
+
+
+def header_tips(tr: Translator, volts, vci_name: str | None, online: bool | None,
+                protocol: str | None = None) -> dict[str, str]:
+    """Hover texts of the three header icons. vci_name is None when no
+    interface is connected; online is None until the first check is done.
+    The protocol (e.g. CAN 11-bit 500 kbit/s) is added under the cable name."""
+    level = battery_level(volts)
+    value = battery_text(volts, tr)
+    battery = (tr("header.battery_none") if value == "--"
+               else tr(f"header.battery_{level}", value=value))
+    vci = tr("header.vci_on", name=vci_name) if vci_name else tr("header.vci_off")
+    if vci_name and protocol:
+        vci += "\n" + tr("header.protocol", protocol=protocol)
+    net = {True: "header.net_on", False: "header.net_off", None: "header.net_checking"}[online]
+    return {"battery": battery, "vci": vci, "internet": tr(net)}
+
+
 # ---------------------------------------------------------------- clear codes
 def clear_explanation(tr: Translator) -> list[tuple[str, str]]:
     """Paragraphs for the clear-codes dialog as (style, text): style is
@@ -271,6 +387,63 @@ def clear_explanation(tr: Translator) -> list[tuple[str, str]]:
         ("warning", tr("clear.conditions")),
     ]
 
+
+
+# ---------------------------------------------------------------- Quick Erase
+def quick_erase_body(plan, tr: Translator) -> list[tuple[str, str]]:
+    """The one confirmation for Quick Erase (erase.ErasePlan): the systems that
+    will be cleared, the airbag warning when the airbag module is one of them,
+    and what is erased / what stays (as in the single clear dialogs)."""
+    body = [("intro", tr("erase.intro", count=plan.system_count))]
+    for name in plan.systems:          # one line per control unit, even with two clears
+        body.append(("item", tr("erase.item", system=name, count=plan.counts.get(name, 0))))
+    if plan.includes_airbag:
+        body.append(("warning", tr("clear.airbag_warning")))
+    body += [("heading", tr("clear.erased_title")), ("item", tr("erase.erased"))]
+    if plan.obd:
+        body.append(("item", tr("clear.erased_readiness")))
+    body += [("item", tr("clear.module_lights")), ("heading", tr("clear.stays_title")),
+             ("item", tr("erase.others"))]
+    if plan.obd:
+        body.append(("item", tr("clear.stays_permanent")))
+    body.append(("warning", tr("clear.conditions")))
+    return body
+
+
+def quick_erase_result_body(result, after, tr: Translator, obd_label, outcome_text
+                            ) -> list[tuple[str, str]]:
+    """What Quick Erase did, then what is left after reading the codes again.
+
+    result: erase.EraseResult; after: the ScanSummary built from the new reads;
+    obd_label(ecu_id) and outcome_text('OK' / 'NRC:XX' / ...) come from the
+    window, which knows the module names and the reply texts."""
+    from .quickscan import SYS_ERROR, SYS_FAULTS     # quickscan imports this module
+    body = [("heading", tr("erase.result_title"))]
+    if result.obd_outcome is not None:
+        if not result.obd_outcome:
+            body.append(("normal", tr("clear.none_confirmed")))
+        for ecu, outcome in result.obd_outcome.items():
+            body.append(("normal", tr("clear.result_line", module=obd_label(ecu),
+                                      result=outcome_text(outcome))))
+    elif result.obd_error_key:
+        body.append(("warning", tr("erase.obd_failed")))
+    for before, outcome, fresh in result.modules:
+        text = tr("errors.unexpected") if outcome == "ERROR" else outcome_text(outcome)
+        line = tr("clear.result_line", module=module_display_label(before.module, tr),
+                  result=text)
+        body += module_clear_result_body(before.module, outcome, fresh, line, tr)
+    body.append(("heading", tr("erase.left_title")))
+    left = [r for r in after.rows if r.result == SYS_FAULTS]
+    for r in left:
+        body.append(("item", tr("erase.item", system=r.name, count=r.count)))
+    unread = [r for r in after.rows if r.result == SYS_ERROR]
+    for r in unread:
+        body.append(("item", tr("erase.left_unknown", system=r.name)))
+    if not left and not unread:
+        body.append(("normal", tr("erase.none_left")))
+    elif left:
+        body.append(("normal", tr("erase.left_help")))
+    return body
 
 # ---------------------------------------------------------------- graph
 class SeriesBuffer:
