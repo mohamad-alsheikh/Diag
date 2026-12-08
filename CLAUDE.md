@@ -42,13 +42,29 @@ Always use the **32-bit** interpreter. The J2534 driver DLL is 32-bit, and
 `python` / `py` alone may start a 64-bit Python that cannot load it.
 
 ```powershell
-py -3.12-32 -m unittest discover -s tests            # full suite, ~130 tests, ~20 s
+py -3.12-32 -m unittest discover -s tests            # full suite, ~185 tests, ~20 s
 py -3.12-32 -m unittest tests.test_diag -v           # one file
 py -3.12-32 -m unittest tests.test_diag.ServiceWhitelistTests   # one class
 py -3.12-32 -m pip install -r requirements.txt       # PDF dependencies
 py -3.12-32 run_gui.py                               # GUI; pick "Simulator" to run without a car
 ```
 
+- **If `py -3.12-32` says "No installed Python found!"** (this happens in a
+  sandboxed agent shell, such as Codex's Windows sandbox), call the same 32-bit
+  interpreter by its full path. Python is installed for the user only and is
+  registered only in that user's part of the registry (HKCU). A sandbox that
+  runs commands under another account can't read it, but it can still run the
+  file. In PowerShell:
+
+  ```powershell
+  $py = "C:\Users\Autom\AppData\Local\Programs\Python\Python312-32\python.exe"
+  & $py -c "import struct; print(struct.calcsize('P')*8, 'bit')"   # must print 32 bit
+  & $py -m unittest discover -s tests
+  ```
+
+  Don't fall back to `python` or the `WindowsApps\python.exe` alias: those are
+  not this 32-bit interpreter. Don't reinstall or re-register Python to fix
+  this; the 32/64-bit setup stays as it is until the cable is tested.
 - Tests use plain `unittest` and the simulator (`cardiag/sim/vehicle.py`). There
   is no pytest, linter or formatter configured; don't add one without asking.
 - `py -3.12-32 -m cardiag.probe` talks to a **real car** through the cable. Do not
