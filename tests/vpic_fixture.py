@@ -78,6 +78,8 @@ TABLES = {
         (8, 100, "*****|*0", 75, "6", T0, N),        # position 11: plant
         (9, 101, "A", 38, "QC Trim", T1, N),         # not checked yet: hidden
         (10, 100, "A", 96, "private", T0, N),        # private element: hidden
+        (11, 100, "B*D", 13, "1.6", T0, N),          # Hauler only: 1.6 L
+        (12, 100, "B*E", 11, "1998", T0, N),         # Hauler only: 1998 cc
     ]),
     "enginemodel": ("id, name, description", [(40, "ZZ25", "test engine")]),
     "enginemodelpattern": ("id, enginemodelid, elementid, attributeid, createdon, updatedon", [

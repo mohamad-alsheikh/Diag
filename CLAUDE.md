@@ -150,6 +150,11 @@ Paths in this section are relative to `cardiag/`.
   into what the app shows, with its source. Keep the decoder in step with
   NHTSA's code; `tests/test_vpic.py` compares it with recorded NHTSA answers
   when the real file is installed, and with a made-up dump otherwise.
+- When NHTSA does not know the car, the technician picks or types the model and
+  engine on step 2 (`gui/vehicle_form.py`, lists from `vpic/catalog.py`,
+  checks in `vehicle_ident.tech_ident`). That entry has `source="tech"`, is
+  shown as "Entered by the technician", and lives in `App.tech_ident` for the
+  session only: never write it (or the VIN) to disk.
 
 ## GUI and threading
 

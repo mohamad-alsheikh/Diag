@@ -13,7 +13,7 @@ from cardiag import connect_flow as cf
 from cardiag import vin as V
 from cardiag.diag import BrandDataError
 from cardiag.sim.vehicle import SIM_VIN
-from cardiag.vehicle_ident import FOUND, NO_DATABASE
+from cardiag.vehicle_ident import FOUND, NO_DATABASE, SRC_TECH, VehicleIdent
 
 try:
     from tests import vpic_fixture
@@ -336,6 +336,53 @@ class ConnectStepWindowTests(unittest.TestCase):
         self.root.update()
         for key in ("vin", "model", "engine", "ident"):
             self.assertEqual(page.fields[key].get(), "-", key)
+
+    def test_technician_enters_model_and_engine(self):
+        # no vPIC file: NHTSA cannot help, so the technician types the car
+        self.choose("toyota")
+        self.connect()
+        page, app = self.page(), self.app
+        self.wait(lambda: app.ident_state == NO_DATABASE)
+        self.root.update()
+        self.assertEqual(page.vehicle_btn.cget("text"), app.T("ident.choose"))
+        self.assertEqual(str(page.vehicle_btn["state"]), "normal")
+        vin = app.vehicle_vin()
+        typed = VehicleIdent(vin=vin, source=SRC_TECH, make="Toyota", model="Camry",
+                             year=2002, displacement_l="2.4", cylinders=4)
+        with patch("cardiag.gui.app.ask_vehicle", return_value=(typed,)) as ask:
+            page.vehicle_btn.invoke()
+        self.assertEqual(ask.call_args.args[2], vin)
+        self.assertEqual(ask.call_args.args[4], "Toyota")      # English, for NHTSA's lists
+        self.root.update()
+        self.assertEqual(page.fields["model"].get(), "Camry")
+        self.assertIn("2.4L", page.fields["engine"].get())
+        self.assertEqual(page.fields["ident"].get(), app.T("ident.state_tech"))
+        self.assertEqual(page.vehicle_btn.cget("text"), app.T("ident.edit"))
+        self.assertIn("Camry", app._vehicle_line())
+        # cancel keeps it; saving an empty window removes it
+        with patch("cardiag.gui.app.ask_vehicle", return_value=None):
+            page.vehicle_btn.invoke()
+        self.assertIs(app.vehicle_ident(), typed)
+        with patch("cardiag.gui.app.ask_vehicle", return_value=(None,)):
+            page.vehicle_btn.invoke()
+        self.root.update()
+        self.assertIsNone(app.vehicle_ident())
+        self.assertEqual(page.fields["model"].get(), app.T("connect.unknown"))
+
+    def test_technician_entry_is_for_this_session_only(self):
+        self.choose("toyota")
+        self.connect()
+        app = self.app
+        app.tech_ident = VehicleIdent(vin=app.vehicle_vin(), source=SRC_TECH, model="Camry")
+        self.assertIsNotNone(app.vehicle_ident())
+        app.connect_btn.invoke()                                # Disconnect: no VIN
+        self.root.update()
+        page = self.page()
+        self.assertEqual(page.fields["model"].get(), "-")
+        self.assertEqual(str(page.vehicle_btn["state"]), "disabled")
+        app.go_home()
+        self.wait(lambda: app.screen == "home")
+        self.assertIsNone(app.tech_ident)
 
     def test_wrong_brand_cannot_continue(self):
         self.choose("nissan")

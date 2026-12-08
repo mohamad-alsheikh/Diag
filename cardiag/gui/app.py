@@ -59,6 +59,7 @@ from .side_menu import SideMenu
 from .status_icons import StatusIcons
 from .units_page import AUTO_SCAN, CODES, LIVE, UNITS, UnitsPage
 from .report_form import ask_details
+from .vehicle_form import ask_vehicle
 from .validation import (battery_voltage_warning, clear_result_text,
                          j2534_discovery_notice, live_data_loss_check_due,
                          parse_poll_interval, report_error_message,
@@ -198,6 +199,8 @@ class App:
         self.ident_vin: str | None = None
         self.ident = None
         self.ident_state: str | None = None
+        # model and engine the technician entered (session only, never saved)
+        self.tech_ident = None
         try:
             self.brand_entries = load_brand_index()
         except BrandDataError as e:
@@ -504,11 +507,33 @@ class App:
         return self.tr("autoscan.vehicle", brand=brand, year=year) if year else brand
 
     def vehicle_ident(self):
-        """The NHTSA result for the VIN in use, or None."""
+        """Model and engine for the VIN in use: what the technician entered,
+        else NHTSA's result, else None."""
         vin = self.vehicle_vin()
-        if self.ident is not None and self.ident.vin == vin:
-            return self.ident
+        for ident in (self.tech_ident, self.ident):
+            if ident is not None and ident.vin == vin:
+                return ident
         return None
+
+    def edit_vehicle(self):
+        """Step 2 button: the "Model and engine" window. What the technician
+        saves replaces NHTSA's values for this VIN until step 1."""
+        vin = self.vehicle_vin()
+        if not vin or self.closing:
+            return
+        # NHTSA's lists use English make names
+        make = make_for_vin(vin)
+        make_name = (make.name("en") if make and not make.shared
+                     else self.choice.name("en") if self.choice else None)
+        answer = ask_vehicle(self.root, self.tr, vin, self.vehicle_ident(),
+                             make_name, year_from_vin(vin))
+        if answer is None or self.closing:
+            return
+        self.tech_ident = answer[0]
+        log.info("Model and engine entered by the technician: %s",
+                 "saved" if answer[0] else "removed")
+        if self.screen == "connect" and self.connect_page:
+            self.connect_page.refresh()
 
     def check_ident(self):
         """Start the NHTSA lookup when the VIN in use has changed. The lookup
@@ -584,6 +609,7 @@ class App:
         self.choice, self.brand, self.manual_vin = None, None, None
         self.selected_system, self.scan_progress, self.open_unit = None, None, None
         self.report_details, self.scan_time = ReportDetails(), None
+        self.tech_ident = None
         self.screen = "home"
         self._build_ui()
 

@@ -21,6 +21,7 @@ from cardiag.i18n import Translator
 from cardiag.presentation import ident_engine_text, ident_source_text, vehicle_name
 from cardiag.vehicle_ident import (FOUND, NO_DATABASE, NOT_FOUND, SRC_LOCAL, VehicleIdent,
                                    from_vpic, identify_offline)
+from cardiag.vpic.catalog import EngineOption, VpicCatalog, litres
 from cardiag.vpic.convert import convert, unescape
 from cardiag.vpic.decoder import (VpicDecoder, VpicUnavailable, check_digit, key_chars,
                                   key_matches, vin_descriptor, vin_wmi)
@@ -81,7 +82,7 @@ class ConverterTests(unittest.TestCase):
             self.assertFalse(os.path.exists(path + ".part"))
             db = sqlite3.connect(path)
             try:
-                self.assertEqual(db.execute("SELECT count(*) FROM pattern").fetchone()[0], 10)
+                self.assertEqual(db.execute("SELECT count(*) FROM pattern").fetchone()[0], 12)
                 self.assertEqual(db.execute(
                     "SELECT name FROM lookup WHERE tbl = 'model' AND id = '30'").fetchone()[0],
                     "Roadster")
@@ -333,6 +334,48 @@ class VehicleIdentTests(unittest.TestCase):
         self.assertFalse(ev.hybrid)
         self.assertTrue(VehicleIdent("V", SRC_LOCAL,
                                      electrification="PHEV (Plug-in Hybrid)").hybrid)
+
+
+class CatalogTests(unittest.TestCase):
+    """The model and engine lists for the window where the technician picks
+    the car by hand."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.cat = VpicCatalog(fx.build_db(cls.tmp.name))
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.cat.close()
+        cls.tmp.cleanup()
+
+    def test_models_of_a_make_and_year(self):
+        self.assertEqual(self.cat.models_for("TESTMAKE", 2018), ["Hauler", "Roadster"])
+        self.assertEqual(self.cat.models_for("testmake", None), ["Hauler", "Roadster"])
+        self.assertEqual(self.cat.models_for("TESTMAKE", 2014), [])
+        self.assertEqual(self.cat.models_for("NOSUCHMAKE", 2018), [])
+
+    def test_engines_follow_the_model_patterns(self):
+        hybrid = EngineOption("2.5", None, "ZZ25", "Gasoline",
+                              "Strong HEV (Hybrid Electric Vehicle)")
+        # the "**C" engine fits both models; "B*D" and "B*E" only the Hauler
+        self.assertEqual(self.cat.engines_for("TESTMAKE", "Roadster", 2018), [hybrid])
+        self.assertEqual(self.cat.engines_for("TESTMAKE", "hauler", 2018), [
+            EngineOption("1.6"), EngineOption("2.0"), hybrid])
+        self.assertEqual(self.cat.engines_for("TESTMAKE", "Roadster", 2014), [])
+        self.assertEqual(self.cat.engines_for("TESTMAKE", "Nope", 2018), [])
+
+    def test_litres(self):
+        self.assertEqual(litres("2"), "2.0")
+        self.assertEqual(litres("1.598"), "1.6")
+        self.assertIsNone(litres("1998"))
+        self.assertIsNone(litres("abc"))
+        self.assertIsNone(litres(None))
+
+    def test_missing_file(self):
+        with self.assertRaises(FileNotFoundError):
+            VpicCatalog(os.path.join(self.tmp.name, "none.sqlite"))
 
 
 class IdentTextTests(unittest.TestCase):

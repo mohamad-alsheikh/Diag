@@ -16,6 +16,7 @@ from ..connect_flow import (ERROR, INFO, OK, STEPS, WARN, StepView, ecu_names_te
 from ..i18n import LANGUAGES
 from ..obd import PROTOCOLS
 from ..presentation import ident_engine_text, ident_source_text
+from ..vehicle_ident import PENDING
 from ..vin import normalize_vin, vin_error
 from .widgets import MUTED
 
@@ -157,8 +158,18 @@ class ConnectPage:
                 var = tk.StringVar(value="-")
                 font = ("Consolas", 13, "bold") if key == "vin" else FONT
                 pad = (10, 30) if c == 0 and not rtl else (30, 10) if c == 0 else 10
-                ttk.Label(grid, textvariable=var, font=font).grid(
-                    row=row, column=val_col, sticky=anchor, padx=pad)
+                cell = grid
+                if key == "model":
+                    # the model, then the button for the "Model and engine" window
+                    cell = ttk.Frame(grid)
+                    cell.grid(row=row, column=val_col, sticky=anchor, padx=pad)
+                    self.vehicle_btn = ttk.Button(cell, text=T("ident.choose"),
+                                                  command=app.edit_vehicle)
+                    ttk.Label(cell, textvariable=var, font=font).pack(side=s)
+                    self.vehicle_btn.pack(side=s, padx=8)
+                else:
+                    ttk.Label(grid, textvariable=var, font=font).grid(
+                        row=row, column=val_col, sticky=anchor, padx=pad)
                 self.fields[key] = var
 
         # ------------------------------------------------ the brand check / next step
@@ -224,7 +235,12 @@ class ConnectPage:
         engine = ident_engine_text(ident, app.tr)
         self.fields["engine"].set(U(engine) if engine else (unknown if view.vin else "-"))
         self.fields["ident"].set(U(ident_source_text(app.ident_state if view.vin else None,
-                                                     app.tr)))
+                                                     app.tr, ident)))
+        # the technician can choose the model and engine (or change NHTSA's)
+        # once there is a VIN and the lookup has ended
+        can_edit = bool(view.vin) and app.ident_state != PENDING and not busy
+        self.vehicle_btn.configure(text=T("ident.edit" if ident else "ident.choose"),
+                                   state="normal" if can_edit else "disabled")
         ecu = ecu_names_text(app.info) if connected else None
         self.fields["ecu"].set(U(ecu) if ecu else (T("vehicle.not_reported") if connected
                                                      else "-"))

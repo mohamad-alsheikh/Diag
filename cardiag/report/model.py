@@ -19,7 +19,8 @@ from datetime import datetime
 
 from .. import __version__
 from ..i18n import Translator
-from ..presentation import dtc_description, ident_engine_text, vehicle_name
+from ..presentation import dtc_description, ident_engine_text, ident_source_text, vehicle_name
+from ..vehicle_ident import FOUND
 from ..quickscan import ALL_KINDS, SYS_FAULTS, SYS_OK, ScanSummary
 from ..vin import make_for_vin, year_from_vin
 from .details import ODO_TECHNICIAN, ODO_VEHICLE, ReportDetails, format_km, odometer_for_report
@@ -170,6 +171,8 @@ def build_report(snap: SessionSnapshot, tr: Translator, include_vin: bool,
         (tr("report.make"), make), (tr("report.year"), str(year) if year else DASH),
         (tr("report.model"), ident.model if ident and ident.model else DASH),
         (tr("report.engine"), ident_engine_text(ident, tr) or DASH),
+        (tr("report.ident_source"),
+         ident_source_text(FOUND, tr, ident) if ident else DASH),
         (tr("report.vin"), vin_text), (tr("report.odometer"), odo_text),
         (tr("report.plate"), d.plate or DASH)])
     customer = InfoBlock(tr("report.customer_info"), [

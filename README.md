@@ -117,6 +117,16 @@ click **Connect**, then **Continue**.
     (not installed, or the VIN is not in NHTSA's data, for example a car made
     for the Gulf market). NHTSA's model year is used when it differs from the
     VIN's year letter.
+  * **Choose model and engine...** (next to Model) opens a small window when
+    NHTSA does not know the car, for example a European or Gulf car. Pick the
+    model from the make's list for that year, then the engine from that
+    model's list (size, cylinders, fuel), or choose "Other" and type the
+    values. The lists come from the NHTSA database on this computer; without
+    it, type the values. Every field is optional and Continue never waits for
+    it. When NHTSA knows the car, the same button says **Edit model and
+    engine...**. What you enter is kept until you go back to the brands (it is
+    never saved to disk) and is marked "Entered by the technician" on step 2
+    and in the report. Leave every field empty and click Save to remove it.
   * **Wrong brand check:** the first 3 VIN characters (the WMI) tell the maker.
     If the car is of another brand, the page says "This car is not a ... Go
     back and choose the right brand." and you cannot continue. Brands of one
@@ -221,7 +231,7 @@ click **Connect**, then **Continue**.
   the code and the car's make, model, year and engine size, for example
   `P0171 Toyota Camry 2018 2.5L`. The make and year come from the VIN (the
   WMI list in `index.json`); the model and engine size come from the NHTSA
-  database, when it knows the car. Otherwise the brand you picked gives the
+  database, when it knows the car, or from what you entered on step 2. Otherwise the brand you picked gives the
   make. If the make is
   unknown, the search uses the code and its English title. Tick
   **Search in Arabic** to search in Arabic. The VIN itself is never sent.
@@ -233,7 +243,8 @@ click **Connect**, then **Continue**.
 * **Report** (menu or bottom button) writes a PDF diagnostic report, titled with the brand you
   picked (for example "Toyota Vehicle Diagnostic Report"). In order it shows:
   vehicle information (make, year, model, engine, VIN, odometer, license
-  plate; model and engine from the NHTSA database), customer
+  plate; model and engine from the NHTSA database or entered by the
+  technician, with a "Model info from" line that says which), customer
   information, device information (app, J2534 cable, report ID, repair order
   number), "Systems scanned" (the same control-unit list as Auto scan), the fault
   codes grouped by system with their status (Active, Stored, Pending, Permanent,
@@ -332,8 +343,10 @@ diag/
 │  │                          wrong-brand check
 │  ├─ vpic/                   offline VIN decoding with NHTSA's vPIC data:
 │  │                          convert.py (NHTSA's .sql file -> vpic.sqlite),
-│  │                          decoder.py (NHTSA's own decoding steps, in Python)
+│  │                          decoder.py (NHTSA's own decoding steps, in Python),
+│  │                          catalog.py (model and engine lists for step 2)
 │  ├─ vehicle_ident.py        model, engine and their source for the VIN in use
+│  │                          (NHTSA or typed by the technician)
 │  ├─ connect_flow.py         step 2: what it shows, when Continue is allowed
 │  ├─ i18n/                   ar.json, en.json + right-to-left text helpers
 │  ├─ presentation.py         code grouping, value formatting (no window needed)
@@ -348,6 +361,7 @@ diag/
 │  │                          Auto scan), units_page.py (Control units: tiles
 │  │                          and one unit's page), status_icons.py (battery, VCI and
 │  │                          internet icons), report_form.py (report details
+│  │                          window), vehicle_form.py (model and engine
 │  │                          window), widgets.py, dialogs.py
 │  ├─ probe.py                command-line test tool
 │  └─ applog.py               session log files

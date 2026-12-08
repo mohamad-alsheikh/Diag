@@ -14,6 +14,7 @@ from .diag import ERROR, OK
 from .i18n import Translator
 from .obd import dtc as dtc_mod
 from .obd.pids import PIDS, MonitorStatus
+from .vehicle_ident import SRC_TECH, TECH, VehicleIdent
 
 KIND_ORDER = ("Stored", "Pending", "Permanent")
 
@@ -509,14 +510,29 @@ def ident_engine_text(ident, tr: Translator) -> str | None:
         parts.append(tr("ident.electric"))
     elif ident.hybrid:
         parts.append(tr("ident.hybrid"))
+    elif ident.diesel:
+        parts.append(tr("ident.diesel"))
     parts = [p for p in parts if p]
     return " · ".join(parts) or None
 
 
-def ident_source_text(state: str | None, tr: Translator) -> str:
+def ident_source_text(state: str | None, tr: Translator, ident=None) -> str:
     """Where the model and engine on step 2 come from (or why they are
-    missing). state is a vehicle_ident status, or None without a VIN."""
+    missing). state is a vehicle_ident status, or None without a VIN. An
+    ident the technician entered says so, whatever NHTSA answered."""
+    if ident is not None and ident.source == SRC_TECH:
+        state = TECH
     return tr(f"ident.state_{state}") if state else "-"
+
+
+def engine_option_text(option, tr: Translator) -> str:
+    """One line of the engine list in the "Model and engine" window, e.g.
+    '2.5L · 4 cyl. · A25A-FKS · Hybrid' (vpic.catalog.EngineOption)."""
+    ident = VehicleIdent(vin="", source="", engine_model=option.engine_model,
+                         displacement_l=option.displacement_l,
+                         cylinders=option.cylinders, fuel=option.fuel,
+                         electrification=option.electrification)
+    return ident_engine_text(ident, tr) or "-"
 
 
 def vehicle_name(make: str | None, model: str | None) -> str | None:
