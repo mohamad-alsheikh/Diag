@@ -1,0 +1,258 @@
+"""Quick Scan: session states, the scan itself and the "systems scanned" summary.
+
+Read-only. Quick Scan only uses requests the program already sends:
+  * vehicle info (the same reads as on connect: Mode 09 VIN / ECU names,
+    supported PIDs, battery, warning light),
+  * OBD2 fault codes (Modes 03, 07, 0A),
+  * for a brand with module data (Toyota), the existing module scan.
+In generic OBD2 mode the module scan is never called.
+
+No window code here, so all of it is tested with the simulator.
+"""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass, field
+from threading import Event
+from typing import Callable
+
+from .diag import ERROR, MODULE_KINDS, NO_ANSWER, NOT_SCANNED, OK, ModuleResult
+from .diag import scan_modules as run_module_scan
+from .i18n import Translator
+from .obd import ObdClient, ObdCommunicationError, ObdError
+from .presentation import KIND_ORDER, module_label, module_status_text
+
+log = logging.getLogger("cardiag.quickscan")
+
+# ---------------------------------------------------------------- session states
+DISCONNECTED = "disconnected"
+CONNECTING = "connecting"
+CONNECTED = "connected"
+IDENTIFYING = "identifying"
+SCANNING = "scanning"
+COMPLETE = "complete"
+PARTIAL = "partial"
+FAILED = "failed"
+STATES = (DISCONNECTED, CONNECTING, CONNECTED, IDENTIFYING, SCANNING, COMPLETE, PARTIAL, FAILED)
+BUSY_STATES = (CONNECTING, IDENTIFYING, SCANNING)
+
+
+@dataclass(frozen=True)
+class SessionStatus:
+    """What the session status bar shows. 'detail' is already translated;
+    'next_key' replaces the state's usual next action (e.g. after a lost
+    connection the next step is to check the cable, not to scan again)."""
+    state: str = DISCONNECTED
+    detail: str = ""
+    next_key: str | None = None
+
+    @property
+    def busy(self) -> bool:
+        return self.state in BUSY_STATES
+
+
+def status_texts(status: SessionStatus, tr: Translator) -> tuple[str, str]:
+    """(message, next action) for the status bar, both translated."""
+    message = tr(f"session.state.{status.state}")
+    if status.detail:
+        message = tr("session.with_detail", message=message, detail=status.detail)
+    return message, tr(status.next_key or f"session.next.{status.state}")
+
+
+# ---------------------------------------------------------------- the scan
+IDENTIFY, OBD_CODES, MODULES = "identify", "obd", "modules"
+
+
+@dataclass
+class QuickScanResult:
+    info: dict | None = None
+    dtcs: list | None = None              # OBD2 codes, None if not read
+    obd_error_key: str | None = None      # why the OBD2 codes could not be read
+    modules: list[ModuleResult] | None = None
+    cancelled: bool = False
+    connection_lost: bool = False
+    used_module_scan: bool = False
+
+
+def scan_steps(brand) -> tuple[str, ...]:
+    """The steps Quick Scan runs: the module scan only for a brand with module data."""
+    return (IDENTIFY, OBD_CODES, MODULES) if brand is not None else (IDENTIFY, OBD_CODES)
+
+
+def run_quick_scan(obd: ObdClient, bus, brand, identify: Callable[[ObdClient], dict],
+                   cancel: Event | None = None,
+                   progress: Callable[[str, object, int, int], None] | None = None
+                   ) -> QuickScanResult:
+    """Run on the worker thread (no Tk here). progress(step, module, n, total);
+    module and the numbers are only given for the module step."""
+    cancel = cancel or Event()
+    out = QuickScanResult()
+    steps = scan_steps(brand)
+
+    def report(step, name=None, n=0, total=0):
+        if progress:
+            progress(step, name, n, total)
+
+    if cancel.is_set():
+        out.cancelled = True
+        return out
+    report(IDENTIFY)
+    out.info = identify(obd)
+
+    if cancel.is_set():
+        out.cancelled = True
+        return out
+    report(OBD_CODES)
+    try:
+        out.dtcs = obd.read_dtcs()
+    except ObdCommunicationError as e:
+        out.obd_error_key = e.key
+        out.connection_lost = True
+        log.warning("Quick Scan: OBD2 codes: %s", e)
+        return out                        # nothing answers: no module scan either
+    except ObdError as e:
+        out.obd_error_key = e.key or "unexpected"
+        log.warning("Quick Scan: OBD2 codes: %s", e)
+
+    if MODULES not in steps:
+        return out
+    if cancel.is_set():
+        out.cancelled = True
+        return out
+    out.used_module_scan = True
+
+    def module_progress(i, total, module):
+        report(MODULES, module, i + 1, total)
+
+    out.modules = run_module_scan(bus, brand, cancel, module_progress)
+    out.cancelled = cancel.is_set()
+    # A module that did not answer is normal. But if the car stopped answering
+    # altogether, those silences mean nothing: call them "not scanned".
+    if any(r.status == NO_ANSWER for r in out.modules) and not _still_there(obd):
+        out.connection_lost = True
+        out.modules = [ModuleResult(r.module, NOT_SCANNED) if r.status == NO_ANSWER else r
+                       for r in out.modules]
+    return out
+
+
+def _still_there(obd: ObdClient) -> bool:
+    try:
+        return obd.connection_check(timeout=0.5)
+    except Exception:
+        return False
+
+
+def scan_outcome(result: QuickScanResult) -> str:
+    """COMPLETE, PARTIAL or FAILED."""
+    obd_ok = result.dtcs is not None
+    modules = result.modules or []
+    if result.cancelled:                  # the user stopped it: not a failure
+        return PARTIAL
+    if not obd_ok and not any(r.answered for r in modules):
+        return FAILED
+    if (result.cancelled or result.connection_lost or not obd_ok
+            or any(r.status in (ERROR, NOT_SCANNED) for r in modules)):
+        return PARTIAL
+    return COMPLETE
+
+
+# ---------------------------------------------------------------- summary
+# result of one system, as shown in the summary
+SYS_OK = "ok"                 # answered, no codes (green check, 0)
+SYS_FAULTS = "faults"         # answered, codes found (red, count)
+SYS_NO_ANSWER = "no_answer"   # asked, nothing came back (grey) - never "not equipped"
+SYS_NOT_SCANNED = "not_scanned"
+SYS_ERROR = "error"           # answered, but its codes could not be read
+
+
+def code_count(dtcs, kinds, ecu_id: int | None = None) -> int:
+    """Codes as the details list shows them: one row per code, type and module."""
+    return len({(d.code, d.kind, d.ecu_id) for d in dtcs
+                if d.kind in kinds and (ecu_id is None or d.ecu_id == ecu_id)})
+
+
+@dataclass
+class SystemRow:
+    section: str                 # "obd" or "modules"
+    target: int                  # OBD2 reply address, or the module's uid
+    name: str
+    address: str
+    result: str
+    count: int | None            # None when the codes were not read
+    note: str = ""               # translated, e.g. why reading failed
+    answered: bool = False       # the system replied during the scan
+
+    @property
+    def key(self) -> str:
+        return f"{self.section}:{self.target:X}"
+
+
+@dataclass
+class ScanSummary:
+    rows: list[SystemRow] = field(default_factory=list)
+
+    def section(self, name: str) -> list[SystemRow]:
+        return [r for r in self.rows if r.section == name]
+
+    def total(self, section: str | None = None) -> int:
+        return sum(r.count or 0 for r in self.rows if section in (None, r.section))
+
+    @property
+    def with_faults(self) -> int:
+        return sum(1 for r in self.rows if r.result == SYS_FAULTS)
+
+    @property
+    def answered(self) -> int:
+        return sum(1 for r in self.rows if r.answered)
+
+
+def build_summary(info: dict | None, dtcs, obd_error_key: str | None,
+                  modules: list[ModuleResult] | None, brand, tr: Translator) -> ScanSummary:
+    """Every system that was (or would be) asked, with its result.
+
+    OBD2 systems are the modules that answered OBD2 on connect. Brand modules
+    come from the module scan, or from the brand file as "not scanned" yet."""
+    summary = ScanSummary()
+    ecus = list((info or {}).get("ecus") or [])
+    known = {e for e, *_ in ecus}
+    for d in dtcs or ():
+        if d.ecu_id not in known:                  # answered codes only, not on connect
+            known.add(d.ecu_id)
+            ecus.append((d.ecu_id, None, None, 0))
+    for ecu_id, name, role, _ in ecus:
+        label = module_label(ecu_id, name, role, tr).rsplit(" [", 1)[0]
+        if dtcs is None:
+            if obd_error_key == "codes_no_response":
+                result = SYS_NO_ANSWER
+            elif obd_error_key:
+                result = SYS_ERROR
+            else:
+                result = SYS_NOT_SCANNED
+            note = tr(f"errors.{obd_error_key}") if obd_error_key and tr.has(
+                f"errors.{obd_error_key}") else ""
+            summary.rows.append(SystemRow("obd", ecu_id, label, f"{ecu_id:X}", result, None, note))
+            continue
+        n = code_count(dtcs, KIND_ORDER, ecu_id)
+        summary.rows.append(SystemRow("obd", ecu_id, label, f"{ecu_id:X}",
+                                      SYS_FAULTS if n else SYS_OK, n, answered=True))
+
+    if brand is not None:
+        results = modules if modules is not None else [
+            ModuleResult(m, NOT_SCANNED) for m in brand.modules]
+        for r in results:
+            m = r.module
+            name = m.name(tr.lang)
+            if r.status == OK:
+                n = code_count(r.dtcs, MODULE_KINDS)
+                row = SystemRow("modules", m.uid, name, m.address_text,
+                                SYS_FAULTS if n else SYS_OK, n, answered=True)
+            elif r.status == ERROR:
+                row = SystemRow("modules", m.uid, name, m.address_text, SYS_ERROR, None,
+                                module_status_text(r, tr), answered=r.answered)
+            elif r.status == NO_ANSWER:
+                row = SystemRow("modules", m.uid, name, m.address_text, SYS_NO_ANSWER, None)
+            else:
+                row = SystemRow("modules", m.uid, name, m.address_text, SYS_NOT_SCANNED, None)
+            summary.rows.append(row)
+    return summary

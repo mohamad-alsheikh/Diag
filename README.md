@@ -81,6 +81,21 @@ choose **Simulator (no car needed)** and click **Connect**.
     If the car is connected, it asks first and then disconnects.
   * The list is in `cardiag/data/brands/index.json`. A brand becomes `"ready"`
     when it has its own brand file with module data.
+* **Quick Scan:** after **Connect**, press **Quick Scan**. It reads the vehicle
+  information, the OBD2 fault codes (stored, pending, permanent) and, for
+  Toyota, every module in the brand file. **Stop** ends it after the current
+  step. It only reads: it sends no new kinds of requests. In generic OBD2 mode
+  it never asks the modules.
+  * The bar above the tabs shows the state (not connected, connecting,
+    connected, identifying, scanning, complete, partial, failed), what is
+    happening, and what to do next.
+  * The **Vehicle** tab shows the vehicle info, then **Systems scanned**: every
+    system the scan asked, with its result: no codes (green), codes found (red,
+    with the count), no answer (grey), could not read (orange) or not scanned.
+    "No answer" does not mean the car has no such system. Click a system to
+    open its codes or module details; this does not scan again.
+  * If the car stops answering, the scan stops, the cable is released, and
+    the systems not reached are shown as "not scanned".
 * **Language:** Arabic by default. Switch with the box at the top (العربية /
   English). The choice is saved in `%APPDATA%\CarDiag\settings.json` and used next
   time. All texts are in `cardiag/i18n/ar.json` and `en.json`.
@@ -174,6 +189,8 @@ diag/
 │  │                          each with its source and verified true/false
 │  │                          (index.json: the brand list on the first screen)
 │  ├─ brand_index.py          brand list, search filter and tile layout
+│  ├─ quickscan.py            Quick Scan: session states, the scan, the
+│  │                          "systems scanned" summary
 │  ├─ i18n/                   ar.json, en.json + right-to-left text helpers
 │  ├─ presentation.py         code grouping, value formatting (no window needed)
 │  ├─ report/                 session report: model.py (content), pdf.py (drawing)
