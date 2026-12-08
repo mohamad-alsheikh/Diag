@@ -427,8 +427,8 @@ class AutoScanWindowTests(unittest.TestCase):
             self.assertEqual(icons.battery_value.cget("fg"), BATTERY_COLORS[level])
         # VCI: connected, and the hover text names the interface
         self.assertEqual(icons.vci_name, app.tr("device.simulator"))
-        self.assertEqual(icons.tips["vci"].text,
-                         app.U(app.tr("header.vci_on", name=app.tr("device.simulator"))))
+        self.assertTrue(icons.tips["vci"].text.startswith(
+            app.U(app.tr("header.vci_on", name=app.tr("device.simulator")))))
         # internet: the (patched) check said offline, through the window queue
         self.wait(lambda: app.online is False)
         self.root.update()
@@ -454,6 +454,94 @@ class AutoScanWindowTests(unittest.TestCase):
         self.assertEqual(str(app.stop_btn["state"]), "normal")
         app.stop_btn.invoke()
         self.wait(lambda: not app.quick_running and not app.session.busy)
+
+    def test_page_buttons_only_on_auto_scan(self):
+        app = self.open()
+        page_buttons = (app.report_btn, app.erase_btn, app.quick_btn, app.stop_btn, app.enter_btn)
+        for b in page_buttons:
+            self.assertEqual(str(b.cget("style")), "Footer.TButton")
+        self.assertEqual(str(app.esc_btn.cget("style")), "Footer.TButton")
+        self.assertEqual(app.page_buttons.winfo_manager(), "pack")
+        for key in ("units", "live", "log"):
+            app.menu.invoke(key)
+            self.root.update()
+            self.assertEqual(app.page_buttons.winfo_manager(), "", key)
+            self.assertEqual(app.esc_btn.winfo_manager(), "pack", key)      # Back everywhere
+        app.menu.invoke("auto_scan")
+        self.root.update()
+        self.assertEqual(app.page_buttons.winfo_manager(), "pack")
+        order = app.esc_btn.master.pack_slaves()
+        self.assertEqual(order.index(app.page_buttons) + 1, order.index(app.esc_btn))
+        # Esc still works from another page
+        app.menu.invoke("live")
+        app.esc_btn.invoke()
+        self.wait(lambda: app.screen == "connect")
+
+    def test_module_scan_has_its_own_stop(self):
+        app = self.open()
+        app.show_page("units")
+        self.assertEqual(str(app.module_stop_btn["state"]), "disabled")
+        app.scan_modules()
+        self.wait(lambda: app.scan_running)
+        self.root.update()
+        self.assertEqual(str(app.module_stop_btn["state"]), "normal")
+        app.module_stop_btn.invoke()
+        self.wait(lambda: not app.scan_running)
+
+    def test_footer_is_one_line_with_the_vin_and_car(self):
+        app = self.open()
+        vin, car = app.footer_info.winfo_children()[:2]
+        self.assertEqual(str(vin.cget("textvariable")), str(app.info_vars["vin"]))
+        self.assertEqual(str(car.cget("textvariable")), str(app.info_vars["brand"]))
+        self.assertEqual(vin.pack_info()["side"], car.pack_info()["side"])   # side by side
+        self.assertIs(app.footer_info.master, app.footer_bar)                # in the footer
+        self.assertIn(app.tr("footer.mil", value=""), app.info_vars["mil"].get())
+        # the protocol moved into the VCI hover text
+        self.assertIn(app.info["protocol"], app.status_icons.tips["vci"].text)
+
+    def test_small_window_cuts_nothing(self):
+        app = self.open()
+        self.root.deiconify()
+        try:
+            for lang in ("en", "ar"):
+                if lang == "ar":
+                    app.change_language("ar")
+                for key in ("auto_scan", "units"):
+                    app.show_page(key)
+                    for size in ("980x620", "1280x820"):
+                        self.root.geometry(size)
+                        for _ in range(5):
+                            self.root.update()
+                            time.sleep(0.02)
+                        where = (lang, key, size)
+                        bar = app.footer_bar
+                        for w in app.footer_info.winfo_children()[:2]:      # VIN and car
+                            self.assertGreaterEqual(w.winfo_width(), w.winfo_reqwidth(), where)
+                        buttons = [app.esc_btn] + (list(app.page_buttons.winfo_children())
+                                                   if key == "auto_scan" else [])
+                        for b in buttons:
+                            self.assertGreaterEqual(b.winfo_width(), b.winfo_reqwidth(), where)
+                            x = b.winfo_rootx() - bar.winfo_rootx()
+                            self.assertGreaterEqual(x, 0, where)
+                            self.assertLessEqual(x + b.winfo_width(), bar.winfo_width(), where)
+                        if app.mil_label.winfo_manager():                   # never half shown
+                            self.assertGreaterEqual(app.mil_label.winfo_width(),
+                                                    app.mil_label.winfo_reqwidth(), where)
+                        if key == "units":
+                            self.assertFalse(app.footer_wrapped, where)     # only Back: one line
+                        hint = app.autoscan.hint
+                        if key == "auto_scan" and app.autoscan.hint_var.get():
+                            self.assertGreaterEqual(hint.winfo_width(), hint.winfo_reqwidth(),
+                                                    where)
+            # the units area takes most of the window height
+            app.show_page("auto_scan")
+            self.root.geometry("1280x820")
+            for _ in range(5):
+                self.root.update()
+                time.sleep(0.02)
+            self.assertGreater(app.autoscan.winfo_height(), 0.6 * self.root.winfo_height())
+        finally:
+            self.root.withdraw()
 
     def test_esc_goes_back_to_step_two(self):
         app = self.open()

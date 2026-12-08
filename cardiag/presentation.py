@@ -293,15 +293,18 @@ def battery_level(volts) -> str:
     return BATTERY_LOW if volts <= 12.0 else BATTERY_OK
 
 
-def header_tips(tr: Translator, volts, vci_name: str | None, online: bool | None
-                ) -> dict[str, str]:
+def header_tips(tr: Translator, volts, vci_name: str | None, online: bool | None,
+                protocol: str | None = None) -> dict[str, str]:
     """Hover texts of the three header icons. vci_name is None when no
-    interface is connected; online is None until the first check is done."""
+    interface is connected; online is None until the first check is done.
+    The protocol (e.g. CAN 11-bit 500 kbit/s) is added under the cable name."""
     level = battery_level(volts)
     value = battery_text(volts, tr)
     battery = (tr("header.battery_none") if value == "--"
                else tr(f"header.battery_{level}", value=value))
     vci = tr("header.vci_on", name=vci_name) if vci_name else tr("header.vci_off")
+    if vci_name and protocol:
+        vci += "\n" + tr("header.protocol", protocol=protocol)
     net = {True: "header.net_on", False: "header.net_off", None: "header.net_checking"}[online]
     return {"battery": battery, "vci": vci, "internet": tr(net)}
 

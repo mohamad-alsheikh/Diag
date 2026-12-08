@@ -102,9 +102,13 @@ click **Connect**, then **Continue**.
 * **Step 3 layout:** a menu on the side (on the right in Arabic) with
   **Auto scan**, **Control units**, **Live data** and **Report** (and the
   **Session log** at the bottom). There is no service, coding or programming
-  entry: CarDiag only reads. At the bottom: the VIN, brand and year, and the
-  buttons **Report**, **Quick Erase**, **Fault Scan** (scan again), **Stop**,
-  **Enter System** and **Back (Esc)**.
+  entry: CarDiag only reads. The footer is one line: the VIN, the brand and
+  year and the warning light, then the buttons. **Report**, **Quick Erase**,
+  **Fault Scan** (scan again), **Stop** and **Enter System** are shown only
+  on the Auto scan page. **Back (Esc)** is on every page. On a narrow window
+  the warning light is hidden first; if the VIN still does not fit, it moves
+  to its own line above the buttons. The protocol is shown when you hover
+  over the VCI icon.
 * **Status icons** at the top, side by side:
   * **Battery** with the voltage: green above 12.0 V, orange from 11.5 to
     12.0 V, red below 11.5 V or when there is no reading.
@@ -120,7 +124,8 @@ click **Connect**, then **Continue**.
 * **Quick Scan:** entering step 3 starts Quick Scan automatically. It reads the vehicle
   information, the OBD2 fault codes (stored, pending, permanent) and, for
   Toyota, every module in the brand file. **Stop** (next to **Fault Scan**)
-  ends it after the current step. It only reads: it sends no new kinds of requests. In generic OBD2 mode
+  ends it after the current step. A module scan started from **Control
+  units** has its own **Stop** button there. It only reads: it sends no new kinds of requests. In generic OBD2 mode
   it never asks the modules.
   * The bar at the top shows the state (not connected, connecting,
     connected, identifying, scanning, complete, partial, failed), what is

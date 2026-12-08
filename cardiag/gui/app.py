@@ -385,51 +385,94 @@ class App:
                  anchor=self.anchor, justify="right" if self.rtl else "left",
                  padx=10, pady=5).pack(side="top", fill="x", padx=8, pady=(2, 0))
 
+    FOOTER_BG = "#eef2f7"
+
     def _build_action_bar(self):
-        """Bottom of step 3: the car (VIN, brand, year) on the start side, and
-        Report, Quick Erase, Fault Scan, Stop, Enter System and ESC on the end side."""
-        bar = tk.Frame(self.root, bg="#eef2f7", highlightthickness=1,
-                       highlightbackground="#d9dee7")
+        """Bottom of step 3, one row: the car (VIN, brand and year, warning
+        light) on the start side, the buttons on the end side. Report, Quick
+        Erase, Fault Scan, Stop and Enter System belong to the Auto scan page
+        and are shown only there; Back (Esc) is on every page."""
+        bg = self.FOOTER_BG
+        bar = tk.Frame(self.root, bg=bg, highlightthickness=1, highlightbackground="#d9dee7")
         bar.pack(side="bottom", fill="x", padx=8, pady=(2, 4))
-        s, e, a = self.start, self.end, self.anchor
-        # the buttons are packed first: on a narrow window the info is cut, not them
-        buttons = tk.Frame(bar, bg="#eef2f7")
-        buttons.pack(side=e, padx=8, pady=6)
-        info = tk.Frame(bar, bg="#eef2f7")
-        info.pack(side=s, padx=10, pady=6)
+        s, e = self.start, self.end
+        style = ttk.Style()
+        style.configure("Footer.TButton", font=("Segoe UI", 10), padding=(8, 7))
+        # the buttons are packed first: on a narrow window the car info is cut, not them
+        buttons = tk.Frame(bar, bg=bg)
+        buttons.pack(side=e, padx=(4, 6) if not self.rtl else (6, 4), pady=5)
+        self.page_buttons = tk.Frame(buttons, bg=bg)
         self.info_vars = {k: tk.StringVar(value="-") for k in
                           ("vin", "brand", "year", "protocol", "battery", "mil", "interface")}
+        info = self.footer_info = tk.Frame(bar, bg=bg)
+        self.footer_bar, self.footer_buttons = bar, buttons
+        info.pack(side=s, fill="x", expand=True, padx=(10, 4) if not self.rtl else (4, 10))
         tk.Label(info, textvariable=self.info_vars["vin"], font=("Consolas", 12, "bold"),
-                 bg="#eef2f7").pack(anchor=a)
+                 bg=bg).pack(side=s)
         tk.Label(info, textvariable=self.info_vars["brand"], font=FONT_BOLD,
-                 bg="#eef2f7").pack(anchor=a)
-        lines = {}
-        for key in ("protocol", "battery", "mil", "interface"):
-            group = 0 if key in ("protocol", "battery") else 1
-            if group not in lines:
-                lines[group] = tk.Frame(info, bg="#eef2f7")
-                lines[group].pack(anchor=a)
-            details = lines[group]
-            tk.Label(details, text=self.T(f"vehicle.{key}"), font=("Segoe UI", 8),
-                     fg=MUTED, bg="#eef2f7").pack(side=s)
-            label = tk.Label(details, textvariable=self.info_vars[key], font=("Segoe UI", 8),
-                             bg="#eef2f7")
-            label.pack(side=s, padx=(2, 10) if not self.rtl else (10, 2))
-            if key == "battery":
-                self.battery_value_label = label
+                 bg=bg).pack(side=s, padx=12)
+        # last, so it is the first thing cut on a narrow window
+        self.mil_label = tk.Label(info, textvariable=self.info_vars["mil"], font=("Segoe UI", 9),
+                                  fg=MUTED, bg=bg)
+        self.mil_label.pack(side=s)
         self.info_vars["brand"].set(self.U(self._brand_label()))
-        specs = [("report_btn", "action.report", self.save_report, None),
-                 ("erase_btn", "action.quick_erase", self.quick_erase, None),
-                 ("quick_btn", "action.fault_scan", self.quick_scan, "Accent.TButton"),
-                 ("stop_btn", "session.stop", self.stop_scan, None),
-                 ("enter_btn", "action.enter", self.enter_system, None),
-                 ("esc_btn", "action.esc", self.go_connect, None)]
-        for name, key, command, style in specs:
-            kw = {"style": style} if style else {}
-            b = ttk.Button(buttons, text=self.T(key), command=command, width=12, **kw)
-            b.pack(side=s, padx=3, ipady=6)
+        self.info_vars["mil"].set("")
+        specs = [("report_btn", "action.report", self.save_report),
+                 ("erase_btn", "action.quick_erase", self.quick_erase),
+                 ("quick_btn", "action.fault_scan", self.quick_scan),
+                 ("stop_btn", "session.stop", self.stop_scan),
+                 ("enter_btn", "action.enter", self.enter_system)]
+        for name, key, command in specs:
+            b = ttk.Button(self.page_buttons, text=self.T(key), command=command, width=12,
+                           style="Footer.TButton")
+            b.pack(side=s, padx=3)
             setattr(self, name, b)
+        self.esc_btn = ttk.Button(buttons, text=self.T("action.esc"), command=self.go_connect,
+                                  width=12, style="Footer.TButton")
+        self.esc_btn.pack(side=s, padx=3)
         self.back_btn = self.esc_btn
+        self._show_page_buttons(True)
+        self.footer_wrapped = False
+        bar.bind("<Configure>", lambda e: self._fit_footer())
+
+    def _fit_footer(self):
+        """Keep the VIN and the car in one piece: on a narrow window the
+        warning light goes first (never shown half); if the VIN and car still
+        do not fit next to the buttons, they move to their own line above them."""
+        if not hasattr(self, "footer_bar") or not self.footer_bar.winfo_exists():
+            return
+        width = self.footer_bar.winfo_width()
+        if width <= 1:
+            return
+        info, s = self.footer_info, self.start
+        car = sum(w.winfo_reqwidth() + 12 for w in info.winfo_children()
+                  if w is not self.mil_label)
+        # measured from the buttons shown now (the frame's own size updates later)
+        shown = [self.esc_btn] + ([self.page_buttons] if self.page_buttons.winfo_manager() else [])
+        room = width - sum(w.winfo_reqwidth() + 8 for w in shown) - 40
+        wrap = room < car
+        if wrap != self.footer_wrapped:
+            self.footer_wrapped = wrap
+            info.pack_forget()
+            if wrap:
+                info.pack(side="top", fill="x", padx=10, pady=(4, 0), before=self.footer_buttons)
+            else:
+                info.pack(side=s, fill="x", expand=True, after=self.footer_buttons,
+                          padx=(10, 4) if not self.rtl else (4, 10))
+        space = (width - 40 if wrap else room) - car
+        show_mil = self.mil_label.winfo_reqwidth() <= space
+        if show_mil and not self.mil_label.winfo_manager():
+            self.mil_label.pack(side=s)
+        elif not show_mil and self.mil_label.winfo_manager():
+            self.mil_label.pack_forget()
+
+    def _show_page_buttons(self, show: bool):
+        """The Auto scan buttons, before Back (Esc); Back alone on other pages."""
+        if show and not self.page_buttons.winfo_manager():
+            self.page_buttons.pack(side=self.start, before=self.esc_btn)
+        elif not show and self.page_buttons.winfo_manager():
+            self.page_buttons.pack_forget()
+        self.root.after_idle(self._fit_footer)      # after the buttons are measured again
 
     def _vehicle_line(self) -> str:
         """'Toyota 2002': the brand picked on step 1 and the year from the VIN."""
@@ -672,6 +715,7 @@ class App:
         if not hasattr(self, "menu"):
             return
         current = self.nb.select()
+        self._show_page_buttons(current == str(self.vehicle_tab))
         for key, attr in (("auto_scan", "vehicle_tab"), ("units", "codes_tab"),
                           ("units", "modules_tab"), ("live", "live_tab"), ("log", "log_tab")):
             if current == str(getattr(self, attr)):
@@ -736,13 +780,17 @@ class App:
         self.scan_btn = ttk.Button(top, text=self.T("modules.scan"), command=self.scan_modules,
                                    style="Accent.TButton", width=16)
         self.scan_btn.pack(side=self.start)
+        # the bottom Stop is only on the Auto scan page: this one stops the module scan here
+        self.module_stop_btn = ttk.Button(top, text=self.T("session.stop"), command=self.stop_scan,
+                                          width=9)
+        self.module_stop_btn.pack(side=self.start, padx=(6, 0) if not self.rtl else (0, 6))
         self.module_clear_btn = ttk.Button(top, text=self.T("modules.clear"),
                                            command=self.clear_module_codes)
         self.module_clear_btn.pack(side=self.start, padx=6)
         self.modules_summary = tk.StringVar(value="")
-        ttk.Label(top, textvariable=self.modules_summary, font=FONT_BOLD).pack(side=self.start, padx=12)
         brand_name = self.brand.name(self.tr.lang) if self.brand else "-"
-        ttk.Label(top, text=self.T("modules.brand", brand=brand_name), font=FONT).pack(side=self.end)
+        ttk.Label(top, text=self.T("modules.brand", brand=brand_name), font=FONT,
+                  foreground=MUTED).pack(side=self.end)
         for key in ("modules.intro", "modules.legend"):
             ttk.Label(f, text=self.U(self.tr(key), 105), font=("Segoe UI", 9), foreground=MUTED,
                       justify="right" if self.rtl else "left").pack(anchor=self.anchor, pady=(4, 0))
@@ -753,19 +801,24 @@ class App:
         pw.pack(fill="both", expand=True, pady=(6, 0))
         left = ttk.Frame(pw)
         self.module_tree = self._make_tree(left, [
-            ("name", "modules.col_name", 300, "text", True),
+            ("name", "modules.col_name", 250, "text", True),
             ("address", "modules.col_address", 120, "text", False),
-            ("protocol", "modules.col_protocol", 120, "text", False),
-            ("status", "modules.col_status", 260, "text", True),
-            ("codes", "modules.col_codes", 70, "num", False),
-            ("data", "modules.col_data", 110, "text", False)], height=7)
+            ("protocol", "modules.col_protocol", 110, "text", False),
+            ("status", "modules.col_status", 110, "text", True),
+            ("codes", "modules.col_codes", 60, "num", False),
+            ("data", "modules.col_data", 90, "text", False)], height=4)
         self.module_tree.tag_configure("silent", foreground=MUTED)
         self.module_tree.tag_configure("error", foreground=WARNING_RED)
         self.module_tree.tag_configure("unverified", background="#fff8e1")
         self.module_tree.pack(fill="both", expand=True)
         self.module_tree.bind("<<TreeviewSelect>>", lambda e: self._show_module_details())
-        ttk.Button(left, text=self.T("modules.show_all"),
-                   command=self._show_all_modules).pack(anchor=self.anchor, pady=(6, 0))
+        under = ttk.Frame(left)
+        under.pack(fill="x", pady=(6, 0))
+        ttk.Button(under, text=self.T("modules.show_all"),
+                   command=self._show_all_modules).pack(side=self.start)
+        # the scan summary sits here, where it has the room (the top row is full of buttons)
+        ttk.Label(under, textvariable=self.modules_summary, font=FONT_BOLD).pack(
+            side=self.start, padx=12)
         lower = ttk.Frame(pw)
         self.modules_search = self._build_search_bar(lower, "modules")
         self.modules_search["bar"].pack(fill="x", pady=(6, 0))
@@ -946,6 +999,7 @@ class App:
         icons = self.status_icons
         icons.volts = self.info.get("battery") if self.obd is not None else None
         icons.vci_name = self._vci_name()
+        icons.protocol = self.info.get("protocol") if self.obd is not None else None
         icons.online = self.online
         icons.refresh()
 
@@ -1039,7 +1093,9 @@ class App:
             return
         if self.screen != "main":
             return
-        if self.status_icons.vci_name != self._vci_name():
+        protocol = self.info.get("protocol") if connected else None
+        if (self.status_icons.vci_name, self.status_icons.protocol) != (self._vci_name(), protocol):
+            self.status_icons.protocol = protocol
             self.status_icons.set_vci(self._vci_name())
         state = "normal" if connected else "disabled"
         for b in (self.read_codes_btn, self.live_start_btn, self.live_stop_btn):
@@ -1055,6 +1111,7 @@ class App:
                                  else "disabled")
         self.stop_btn.configure(state="normal" if self.quick_running or self.scan_running
                                 else "disabled")
+        self.module_stop_btn.configure(state="normal" if self.scan_running else "disabled")
         self.clear_codes_btn.configure(state="disabled" if not connected or busy else "normal")
         self.scan_btn.configure(state="normal" if connected and self.brand and not busy
                                 else "disabled")
@@ -1208,11 +1265,9 @@ class App:
             note = self.tr("battery.no_power_note")
             self.batt_note_var.set(self.U(self.tr("battery.no_power_short")))
             self.info_vars["battery"].set(self.U(f"{batt} - {note}"))
-            self.battery_value_label.configure(foreground=WARNING_RED)
         else:
             self.batt_note_var.set("")
             self.info_vars["battery"].set(self.U(batt))
-            self.battery_value_label.configure(foreground="#111827")
 
     def module_label(self, ecu_id: int) -> str:
         for e, name, role, _ in self.info.get("ecus", []):
@@ -1234,7 +1289,9 @@ class App:
         self.info_vars["vin"].set(self.U(vin) if vin else self.T("vehicle.not_reported"))
         self.info_vars["protocol"].set(info.get("protocol", "-"))
         self._show_battery(info.get("battery"))
-        self.info_vars["mil"].set(self.U(mil_text(info.get("mil"), self.tr)))
+        self.info_vars["mil"].set(self.U(self.tr("footer.mil", value=mil_text(info.get("mil"),
+                                                                              self.tr))))
+        self.root.after_idle(self._fit_footer)
         self.info_vars["brand"].set(self.U(self._vehicle_line()))
         self._fill_pid_list()
         self._show_summary()

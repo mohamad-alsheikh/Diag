@@ -96,6 +96,7 @@ class StatusIcons(tk.Frame):
         side = "right" if tr.rtl else "left"
         self.volts = None
         self.vci_name: str | None = None
+        self.protocol: str | None = None
         self.online: bool | None = None
 
         def canvas():
@@ -140,6 +141,6 @@ class StatusIcons(tk.Frame):
         self.battery_value.configure(text=tr.ui(battery_text(self.volts, tr)), fg=color)
         draw_plug(self.vci, ON if self.vci_name else OFF, bool(self.vci_name))
         draw_globe(self.internet, ON if self.online else OFF, self.online)
-        tips = header_tips(tr, self.volts, self.vci_name, self.online)
+        tips = header_tips(tr, self.volts, self.vci_name, self.online, self.protocol)
         for key, tip in self.tips.items():
             tip.text = tr.ui(tips["battery" if key == "battery_value" else key])

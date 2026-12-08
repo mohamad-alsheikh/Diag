@@ -16,6 +16,7 @@ it. "Open" shows the unit's codes on this page; Back returns to the views.
 from __future__ import annotations
 
 import tkinter as tk
+from tkinter import font as tkfont
 from tkinter import ttk
 
 from ..presentation import unit_code_groups, unit_status_text
@@ -35,7 +36,7 @@ RESULT_FG = {SYS_OK: "#15803d", SYS_FAULTS: WARNING_RED, SYS_ERROR: "#b45309"}
 
 class AutoScanPage(ttk.Frame):
     def __init__(self, parent, app):
-        super().__init__(parent, padding=(10, 8))
+        super().__init__(parent, padding=(8, 6))
         self.app = app
         tr = self.tr = app.tr
         s, e = app.start, app.end
@@ -64,25 +65,31 @@ class AutoScanPage(ttk.Frame):
         self.total_label = ttk.Label(head, textvariable=self.total_var, font=FONT_BOLD)
         self.total_label.pack(side=e, padx=10)
 
+        # the hint shares the row with the view buttons: the units get the height
         self.hint_var = tk.StringVar()
-        self.hint = ttk.Label(self.views, textvariable=self.hint_var, font=("Segoe UI", 9),
-                              foreground=MUTED, justify="right" if tr.rtl else "left")
-        self.hint.pack(anchor=app.anchor, pady=(6, 4))
+        self.hint = ttk.Label(head, textvariable=self.hint_var, font=("Segoe UI", 9),
+                              foreground=MUTED)
+        self.hint.pack(side=s, padx=12)
+        self.head = head
+        self.hint_text = ""
+        head.bind("<Configure>", lambda e: self._fit_hint())
 
         body = ttk.Frame(self.views)
-        body.pack(fill="both", expand=True)
+        body.pack(fill="both", expand=True, pady=(6, 0))
         self.topology_frame = ttk.Frame(body)
         self.topology = TopologyView(self.topology_frame, tr, on_select=self._picked,
                                      on_open=self.open_unit)
+        # the legend first, at the bottom: on a short window the picture shrinks, not it
+        self.topology.legend.pack(side="bottom", anchor=app.anchor, pady=(4, 0))
         self.topology.pack(fill="both", expand=True)
-        self.topology.legend.pack(anchor=app.anchor, pady=(6, 0))
 
         self.list_frame = ttk.Frame(body)
         self.tree = app._make_tree(self.list_frame, [
-            ("name", "autoscan.col_unit", 400, "text", True),
-            ("result", "summary.col_result", 240, "text", False),
-            ("codes", "summary.col_codes", 110, "center", False),
-            ("address", "summary.col_address", 190, "text", False)], style="Units.Treeview")
+            # widths for the smallest window; the name column takes any extra room
+            ("name", "autoscan.col_unit", 330, "text", True),
+            ("result", "summary.col_result", 165, "text", False),
+            ("codes", "summary.col_codes", 70, "center", False),
+            ("address", "summary.col_address", 170, "text", False)], style="Units.Treeview")
         t = self.tree
         for result, color in RESULT_FG.items():
             t.tag_configure(result, foreground=color)
@@ -132,11 +139,26 @@ class AutoScanPage(ttk.Frame):
         if self.view.get() == LIST:
             self.topology_frame.pack_forget()
             self.list_frame.pack(fill="both", expand=True)
-            self.hint_var.set(tr.ui(tr("autoscan.hint_list"), 150))
+            self._set_hint(tr.ui(tr("autoscan.hint_list")))
         else:
             self.list_frame.pack_forget()
             self.topology_frame.pack(fill="both", expand=True)
-            self.hint_var.set(tr.ui(tr("autoscan.hint"), 150))
+            self._set_hint(tr.ui(tr("autoscan.hint")))
+
+    def _set_hint(self, text: str):
+        self.hint_text = text
+        self.hint_var.set(text)
+        self._fit_hint()
+
+    def _fit_hint(self):
+        """The hint is only a help line: hide it rather than show it cut."""
+        width = self.head.winfo_width()
+        if width <= 1:
+            return
+        others = sum(w.winfo_reqwidth() + 16 for w in self.head.winfo_children()
+                     if w is not self.hint)
+        fits = tkfont.Font(font=self.hint.cget("font")).measure(self.hint_text) + 24
+        self.hint_var.set(self.hint_text if others + fits <= width else "")
 
     # ------------------------------------------------------------------ data
     def show(self, summary: ScanSummary, scanned: bool):
