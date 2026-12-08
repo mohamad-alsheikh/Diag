@@ -56,6 +56,12 @@ def uds_code(b1: int, b2: int, b3: int) -> str:
 
 def parse_uds_dtcs(data: bytes) -> list[tuple[str, str]]:
     """59 02 mask [dtc(3) status]* -> [(code, kind)]."""
+    return [(code, kind) for code, kind, _ in parse_uds_dtc_status(data)]
+
+
+def parse_uds_dtc_status(data: bytes) -> list[tuple[str, str, bool]]:
+    """59 02 mask [dtc(3) status]* -> [(code, kind, active)]. 'active' is the
+    testFailed bit (0x01): the fault is present at the time of the request."""
     if len(data) < 3 or data[0] != 0x59 or data[1] != 0x02:
         raise DiagError(f"Unexpected DTC reply {data.hex(' ')}", key="module_bad_reply")
     out = []
@@ -66,7 +72,7 @@ def parse_uds_dtcs(data: bytes) -> list[tuple[str, str]]:
             continue
         kind = uds_kind(status)
         if kind:
-            out.append((uds_code(b1, b2, b3), kind))
+            out.append((uds_code(b1, b2, b3), kind, bool(status & 0x01)))
     return out
 
 
@@ -157,19 +163,21 @@ class DiagClient:
             reply = self._request(b"\x19\x02\xFF", timeout=1.5)
             if reply is not None and reply.negative and reply.nrc in (0x12, 0x31):
                 reply = self._request(b"\x19\x02\x0D", timeout=1.5)   # narrower mask
-            parse = parse_uds_dtcs
+            parse = parse_uds_dtc_status
         else:
             # status FF = all codes, group FF00 = all groups
             reply = self._request(b"\x18\x02\xFF\x00", timeout=1.5)
-            parse = parse_kwp_dtcs
+            # KWP2000 on CAN: no "failing now" bit is used (not marked active)
+            def parse(data):
+                return [(code, kind, False) for code, kind in parse_kwp_dtcs(data)]
         if reply is None:
             raise DiagError(f"Module {self.module.key} did not answer the code request",
                             key="module_no_codes_reply")
         if reply.negative:
             raise DiagError(f"Module {self.module.key} refused the code request "
                             f"(NRC {reply.nrc:02X})", key="module_codes_refused")
-        return [Dtc(code, kind, self.module.uid, self.module.key)
-                for code, kind in parse(reply.data)]
+        return [Dtc(code, kind, self.module.uid, self.module.key, active)
+                for code, kind, active in parse(reply.data)]
 
     def clear_dtcs(self, confirmed: bool) -> str:
         """Clear this module's codes. 'confirmed' must come from the user's

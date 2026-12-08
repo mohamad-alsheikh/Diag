@@ -93,6 +93,7 @@ class Dtc:
     kind: str          # "Stored", "Pending" or "Permanent"
     ecu_id: int
     ecu_name: str = ""
+    active: bool = False   # failing at the time of the test (UDS status bit 0); OBD2 never sets it
 
     @property
     def description(self) -> str:

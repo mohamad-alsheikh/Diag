@@ -1,7 +1,15 @@
-"""What goes into a session report, already translated and formatted.
+"""What goes into the diagnostic report, already translated and formatted.
 
-build_report() takes a snapshot of the session and returns plain data; the
-PDF writer (pdf.py) only draws it. Both work without tkinter.
+The order follows a common workshop report: title, vehicle, customer and
+device information, the systems scanned, the fault codes (DTCs) per system,
+then technician notes, signature lines and a disclaimer. Every page also
+carries a running line (vehicle, test time, report ID) and its page number.
+
+"Systems scanned" and the DTC list are both built from the same ScanSummary
+that the Vehicle tab shows, so their totals always match the window.
+
+build_report() returns plain data; pdf.py only draws it. Both work without
+tkinter.
 """
 
 from __future__ import annotations
@@ -10,28 +18,63 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 from .. import __version__
-from ..i18n import Translator
-from ..obd.pids import PIDS
 from ..diag import MODULE_KINDS
-from ..presentation import (MODULE_HELP, KindGroup, battery_no_power, battery_text,
-                            format_value, group_dtcs, mil_text, module_display_label,
-                            module_dtcs, module_row, pid_name, unit_name)
+from ..i18n import Translator
+from ..presentation import KIND_ORDER, dtc_description
+from ..quickscan import SYS_FAULTS, SYS_OK, ScanSummary
+from ..vin import make_for_vin, year_from_vin
+from .details import ODO_TECHNICIAN, ODO_VEHICLE, ReportDetails, format_km, odometer_for_report
+
+APP_NAME = "CarDiag"
+DASH = "-"
+STATUS_ORDER = ("Stored", "Pending", "Permanent", "History")
 
 
 @dataclass
 class SessionSnapshot:
-    """Everything known about the car at the moment the report is made."""
-    vin: str | None = None
-    battery: float | None = None
+    """Everything known about the session at the moment the report is made."""
+    brand_name: str | None = None          # brand chosen in step 1; None = Generic OBD2
+    vin: str | None = None                 # read from the car, or typed on step 2
+    odometer: float | None = None          # read from the car (PID A6), km
+    details: ReportDetails = field(default_factory=ReportDetails)
+    interface: str | None = None           # J2534 cable name (or the simulator)
     protocol: str | None = None
-    interface: str | None = None
-    mil: object = None                      # MonitorStatus or None
-    module_labels: dict[int, str] = field(default_factory=dict)
-    dtcs: list | None = None                # None = codes were not read
-    live: dict[int, object] | None = None   # pid -> decoded value
-    live_time: datetime | None = None
-    brand: object = None                    # diag.Brand used for the module scan
-    modules: list | None = None             # diag.ModuleResult list; None = not scanned
+    summary: ScanSummary = field(default_factory=ScanSummary)
+    dtcs: list | None = None               # OBD2 codes, None = not read
+    modules: list | None = None            # ModuleResult list, None = not scanned
+    test_time: datetime | None = None      # when the scan ended
+
+
+@dataclass
+class InfoBlock:
+    title: str
+    pairs: list[tuple[str, str]]
+
+
+@dataclass
+class SystemLine:
+    kind: str                  # "section" (a heading row) or "system"
+    name: str
+    address: str = ""
+    result: str = ""           # quickscan SYS_* for a system
+    count: int | None = None
+    text: str = ""             # what the status column says
+
+
+@dataclass
+class DtcLine:
+    code: str
+    description: str
+    status: str
+    known: bool = True         # description found in the database
+
+
+@dataclass
+class DtcGroup:
+    title: str                 # "<system> (n DTCs)"
+    system: str
+    count_text: str            # "n DTCs": drawn apart from the name, so Arabic
+    rows: list[DtcLine]        # lines keep the number in its place
 
 
 @dataclass
@@ -39,129 +82,175 @@ class ReportData:
     lang: str
     rtl: bool
     title: str
-    date_label: str
-    date_text: str
-    vehicle_title: str
-    fields: list[tuple[str, str]]
-    modules_title: str
-    modules: list[str]
-    codes_title: str
-    codes_note: str | None
-    code_groups: list[KindGroup]
-    code_headers: tuple[str, str, str]      # code, module, description
-    live_title: str
-    live_note: str | None
-    live_rows: list[tuple[str, str, str]]   # parameter, value, unit
-    live_headers: tuple[str, str, str]
-    footer: str
-    page_label: str                         # contains {page}
+    app_name: str
+    report_id: str
+    running: tuple[str, str, str]           # vehicle, test time, report ID
+    page_label: str                         # has {page} and {total}
+    blocks: list[InfoBlock]
+    systems_title: str
+    systems_headers: tuple[str, str, str]   # system, address, status
+    systems: list[SystemLine]
+    systems_note: str | None
+    dtc_title: str
+    dtc_headers: tuple[str, str, str]       # code, description, status
+    dtc_groups: list[DtcGroup]
+    dtc_note: str | None
+    notes_title: str
+    notes: str
+    sign_lines: list[tuple[str, str]]
+    keep_note: str
+    disclaimer: str
     vin_included: bool
-    battery_warning: str | None = None      # shown in red under the vehicle fields
-    # module scan (UDS / KWP); module_rows is empty when no scan was made
-    scan_title: str = ""
-    scan_note: str | None = None
-    scan_legend: str = ""
-    module_headers: tuple = ()
-    module_rows: list[tuple[str, ...]] = field(default_factory=list)
-    module_rows_answered: list[bool] = field(default_factory=list)
-    module_codes_title: str = ""
-    module_codes_note: str | None = None
-    module_code_groups: list[KindGroup] = field(default_factory=list)
+    system_count: int
+    code_count: int
 
-def build_report(snapshot: SessionSnapshot, tr: Translator, include_vin: bool,
+
+def report_id(now: datetime) -> str:
+    return now.strftime("CD-%Y%m%d-%H%M%S")
+
+
+def dtc_status(kind: str, active: bool, tr: Translator) -> str:
+    key = f"report.status_active.{kind}" if active and tr.has(
+        f"report.status_active.{kind}") else f"report.status.{kind}"
+    return tr(key)
+
+
+def _lines(dtcs, kinds, tr: Translator) -> list[DtcLine]:
+    """One row per code and type, as the window counts them (see code_count)."""
+    active: dict[tuple, bool] = {}
+    for d in dtcs:
+        if d.kind in kinds:
+            key = (d.code, d.kind, d.ecu_id)
+            active[key] = active.get(key, False) or getattr(d, "active", False)
+    keys = sorted(active, key=lambda k: (STATUS_ORDER.index(k[1]) if k[1] in STATUS_ORDER
+                                         else 9, k[0]))
+    out = []
+    for key in keys:
+        code, kind, _ = key
+        text, status = dtc_description(code, tr)
+        out.append(DtcLine(code, text, dtc_status(kind, active[key], tr), status == "known"))
+    return out
+
+
+def _status_text(row, tr: Translator) -> str:
+    if row.result in (SYS_OK, SYS_FAULTS):
+        return str(row.count or 0)
+    return tr(f"summary.result.{row.result}")
+
+
+def build_report(snap: SessionSnapshot, tr: Translator, include_vin: bool,
                  now: datetime | None = None) -> ReportData:
     now = now or datetime.now()
+    test_time = snap.test_time or now
+    rid = report_id(now)
+    d = snap.details
 
-    if not include_vin:
+    # ---------------------------------------------------------- vehicle
+    make_entry = make_for_vin(snap.vin)
+    make = (make_entry.name(tr.lang) if make_entry and not make_entry.shared
+            else snap.brand_name or DASH)
+    year = year_from_vin(snap.vin)
+    if not snap.vin:
+        vin_text = tr("report.vin_unknown")
+    elif include_vin:
+        vin_text = snap.vin
+    else:
         vin_text = tr("report.vin_withheld")
+    km, source = odometer_for_report(snap.odometer, d)
+    if source == ODO_VEHICLE:
+        odo_text = tr("report.odo_vehicle", km=format_km(km))
+    elif source == ODO_TECHNICIAN:
+        odo_text = tr("report.odo_technician", km=format_km(km))
     else:
-        vin_text = snapshot.vin or tr("report.vin_unknown")
-    unknown = tr("report.unknown")
-    fields = [
-        (tr("report.vin"), vin_text),
-        (tr("report.battery"), battery_text(snapshot.battery, tr)
-         if snapshot.battery is not None else unknown),
-        (tr("report.mil"), mil_text(snapshot.mil, tr) if snapshot.mil is not None else unknown),
-        (tr("report.protocol"), snapshot.protocol or unknown),
-        (tr("report.interface"), snapshot.interface or unknown),
-    ]
+        odo_text = DASH
+    vehicle = InfoBlock(tr("report.vehicle_info"), [
+        (tr("report.make"), make), (tr("report.year"), str(year) if year else DASH),
+        (tr("report.vin"), vin_text), (tr("report.odometer"), odo_text),
+        (tr("report.plate"), d.plate or DASH)])
+    customer = InfoBlock(tr("report.customer_info"), [
+        (tr("report.customer_name"), d.customer_name or DASH),
+        (tr("report.customer_phone"), d.customer_phone or DASH)])
+    device = InfoBlock(tr("report.device_info"), [
+        (tr("report.app"), f"{APP_NAME} {__version__}"),
+        (tr("report.cable"), snap.interface or DASH),
+        (tr("report.protocol"), snap.protocol or DASH),
+        (tr("report.technician"), d.technician or DASH),
+        (tr("report.report_id"), rid),
+        (tr("report.repair_order"), d.repair_order or DASH)])
 
-    labels = snapshot.module_labels
-
-    def label_for(ecu_id):
-        return labels.get(ecu_id, f"{tr('ecu.generic')} [{ecu_id:X}]")
-
-    if snapshot.dtcs is None:
-        groups, codes_note = [], tr("report.codes_not_read")
+    # ---------------------------------------------------------- systems + DTCs
+    summary = snap.summary
+    modules = {r.module.uid: r for r in (snap.modules or [])}
+    systems: list[SystemLine] = []
+    groups: list[DtcGroup] = []
+    for section in ("obd", "modules"):
+        rows = summary.section(section)
+        if not rows:
+            continue
+        if section == "obd":
+            heading = tr("summary.section_obd", codes=summary.total("obd"))
+        else:
+            heading = tr("summary.section_modules", brand=snap.brand_name or DASH,
+                         codes=summary.total("modules"))
+        systems.append(SystemLine("section", heading))
+        for row in rows:
+            systems.append(SystemLine("system", row.name, row.address, row.result, row.count,
+                                      _status_text(row, tr)))
+            if row.result != SYS_FAULTS:
+                continue
+            if section == "obd":
+                lines = _lines([x for x in snap.dtcs or () if x.ecu_id == row.target],
+                               KIND_ORDER, tr)
+            else:
+                r = modules.get(row.target)
+                lines = _lines(r.dtcs if r else (), MODULE_KINDS, tr)
+            one = "_one" if len(lines) == 1 else ""
+            groups.append(DtcGroup(tr(f"report.dtc_group{one}", system=row.name,
+                                      count=len(lines)),
+                                   row.name, tr(f"report.dtc_count{one}", count=len(lines)),
+                                   lines))
+    code_count = sum(len(g.rows) for g in groups)
+    system_count = sum(1 for s in systems if s.kind == "system")
+    if code_count:
+        dtc_note = None
+    elif snap.dtcs is None and snap.modules is None:
+        dtc_note = tr("report.codes_not_read")
     else:
-        groups = [g for g in group_dtcs(snapshot.dtcs, tr, label_for) if g.count]
-        codes_note = None if groups else tr("report.no_codes")
+        dtc_note = tr("report.no_codes")
 
-    live_rows = []
-    for pid, value in (snapshot.live or {}).items():
-        unit = PIDS[pid].unit if pid in PIDS else ""
-        live_rows.append((pid_name(pid, tr), format_value(value), unit_name(unit, tr)))
-    if live_rows:
-        when = snapshot.live_time or now
-        live_note = tr("report.live_time", time=when.strftime("%H:%M:%S"))
-    else:
-        live_note = tr("report.no_live")
-
-    report = ReportData(
-        lang=tr.lang,
-        rtl=tr.rtl,
-        title=tr("report.title"),
-        date_label=tr("report.date"),
-        date_text=now.strftime("%Y-%m-%d %H:%M"),
-        vehicle_title=tr("report.vehicle_section"),
-        fields=fields,
-        modules_title=tr("report.modules"),
-        modules=[labels[k] for k in sorted(labels)],
-        codes_title=tr("report.codes"),
-        codes_note=codes_note,
-        code_groups=groups,
-        code_headers=(tr("report.col_code"), tr("report.col_module"), tr("report.col_desc")),
-        live_title=tr("report.live"),
-        live_note=live_note,
-        live_rows=live_rows,
-        live_headers=(tr("report.col_param"), tr("report.col_value"), tr("report.col_unit")),
-        footer=tr("report.footer", version=__version__),
-        page_label=tr("report.page", page="{page}"),
-        vin_included=bool(include_vin and snapshot.vin),
-        battery_warning=(tr("report.battery_no_power", voltage=f"{snapshot.battery:.2f}")
-                         if battery_no_power(snapshot.battery) else None),
+    vehicle_text = " ".join(x for x in (make if make != DASH else "",
+                                        str(year) if year else "") if x) or DASH
+    time_text = test_time.strftime("%Y-%m-%d %H:%M")
+    return ReportData(
+        lang=tr.lang, rtl=tr.rtl,
+        title=(tr("report.title_brand", brand=snap.brand_name) if snap.brand_name
+               else tr("report.title_generic")),
+        app_name=f"{APP_NAME} {__version__}",
+        report_id=rid,
+        running=(vehicle_text, tr("report.running_time", time=time_text),
+                 tr("report.running_id", id=rid)),
+        page_label=tr("report.page_of", page="{page}", total="{total}"),
+        blocks=[vehicle, customer, device],
+        systems_title=tr("report.systems_title", count=system_count),
+        systems_headers=(tr("report.col_system"), tr("report.col_address"),
+                         tr("report.col_result")),
+        systems=systems,
+        systems_note=None if systems else tr("report.systems_none"),
+        dtc_title=tr("report.dtc_title", count=code_count),
+        dtc_headers=(tr("report.col_dtc"), tr("report.col_desc"), tr("report.col_status")),
+        dtc_groups=groups,
+        dtc_note=dtc_note,
+        notes_title=tr("report.notes_title"),
+        notes=d.notes,
+        sign_lines=[(tr("report.sign_customer"), d.customer_name),
+                    (tr("report.sign_technician"), d.technician),
+                    (tr("report.sign_date"), "")],
+        keep_note=tr("report.keep_note"),
+        disclaimer=tr("report.disclaimer"),
+        vin_included=bool(include_vin and snap.vin),
+        system_count=system_count,
+        code_count=code_count,
     )
-    _add_modules(report, snapshot, tr)
-    return report
-
-
-def _add_modules(report: ReportData, snapshot: SessionSnapshot, tr: Translator) -> None:
-    brand = snapshot.brand
-    report.scan_title = tr("report.scan_title", brand=brand.name(tr.lang) if brand else "-")
-    report.scan_legend = tr("modules.legend")
-    report.module_codes_title = tr("report.module_codes")
-    if snapshot.modules is None:
-        report.scan_note = tr("report.modules_not_scanned")
-        return
-    report.module_headers = (tr("modules.col_name"), tr("report.col_address"),
-                             tr("report.col_protocol"), tr("report.col_status"),
-                             tr("report.col_codes"), tr("report.col_data"))
-    for r in snapshot.modules:
-        report.module_rows.append(module_row(r, tr))
-        report.module_rows_answered.append(r.answered)
-    by_uid = {r.module.uid: r.module for r in snapshot.modules}
-
-    def label_for(uid):
-        m = by_uid.get(uid)
-        return module_display_label(m, tr) if m else f"[{uid:X}]"
-
-    dtcs = module_dtcs(snapshot.modules)
-    if dtcs:
-        report.module_code_groups = [
-            g for g in group_dtcs(dtcs, tr, label_for, kinds=MODULE_KINDS, help_prefix=MODULE_HELP,
-                                  title_prefix="modules.group_title.") if g.count]
-    else:
-        report.module_codes_note = tr("report.no_module_codes")
 
 
 def default_filename(now: datetime | None = None) -> str:
