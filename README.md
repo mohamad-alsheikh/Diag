@@ -123,10 +123,10 @@ click **Connect**, then **Continue**.
   Step 2 goes back to the brands and disconnects first.
 * **Quick Scan:** entering step 3 starts Quick Scan automatically. It reads the vehicle
   information, the OBD2 fault codes (stored, pending, permanent) and, for
-  Toyota, every module in the brand file. **Stop** (next to **Fault Scan**)
-  ends it after the current step. A module scan started from **Control
-  units** has its own **Stop** button there. It only reads: it sends no new kinds of requests. In generic OBD2 mode
-  it never asks the modules.
+  Toyota, every module in the brand file. **Fault Scan** runs it again;
+  **Stop** (next to it) ends it after the current step. It only reads: it
+  sends no new kinds of requests. In generic OBD2 mode it never asks the
+  modules.
   * The bar at the top shows the state (not connected, connecting,
     connected, identifying, scanning, complete, partial, failed), what is
     happening, and what to do next.
@@ -146,10 +146,10 @@ click **Connect**, then **Continue**.
   * The lines in Topology only show that each system is reached through the
     OBD connector. They are not the car's real buses (CAN, K-CAN, ...): that
     needs per-model data we have not checked yet.
-  * In **List**, click a control unit to see its fault codes. In
-    **Topology**, click a box to select it, then double-click it or press
-    **Enter System**. **Back to the list** (or **Esc**) returns. This does
-    not scan again. The module's identification is under **Control units**.
+  * In **List**, click a control unit to open it. In **Topology**, click a
+    box to select it, then double-click it or press **Enter System**. The
+    unit opens on its **Fault codes** (see **Control units** below).
+    **Back to Auto scan** (or **Esc**) returns. This does not scan again.
   * **Quick Erase** clears the codes in every system that has codes, in one
     go: the battery check, one confirmation that lists the systems (with the
     airbag warning when the airbag module is one of them), then the same
@@ -166,18 +166,40 @@ click **Connect**, then **Continue**.
   Arabic titles use one fixed word for each term (see `glossary_ar.json`). For a
   code with only English text, the Arabic window shows the English text with a
   note.
-* **Search a code online:** click a code (in **Fault codes** or **Modules**),
-  then **Search Google** or **Search YouTube**. Your web browser opens with
+* **Control units:** every control unit of the scan as a tile, like the brand
+  tiles on the first screen. It is the same list as Auto scan, so the engine is
+  one tile. Each tile shows the unit's name, its status colour (the Topology
+  colours) and the number of codes. The tiles fill the window width; in
+  Arabic they start on the right. Click a tile to open the unit:
+  * The header shows the name, the status and the address, with
+    **Back to control units** (or **Esc**).
+  * A small menu (on the left in English, on the right in Arabic) has three
+    parts. Opening them sends nothing to the car:
+    * **ECU information:** what the scan read: name, address, protocol
+      (UDS, KWP on CAN, OBD2), the reply address and ECU name from OBD2
+      (Mode 09), the module's identification, and whether its data is
+      checked on a real car.
+    * **Fault codes:** the unit's codes (stored, pending, permanent,
+      history), each shown once. **Clear this unit's codes** uses the same
+      battery check and confirmation as the other clears, with the airbag
+      warning for the airbag module. For a unit with OBD2 codes the dialog
+      says that the OBD2 clear reaches all engine and emission units at once.
+    * **Live data:** for a unit that answers OBD2 (the engine, and the
+      transmission if it answers), the OBD2 live data of that unit. Other
+      modules say "Live data for this unit is not available yet": we have no
+      checked data for them.
+* **Search a code online:** on a unit's **Fault codes**, click a code, then
+  **Search Google** or **Search YouTube**. Your web browser opens with
   the code and the car's make and model year, for example
   `P0171 Toyota 2015`. The make and year come from the VIN (the WMI list in
-  `index.json`). In **Modules**, the brand data gives
-  the make if the VIN does not. If the make is unknown, the search uses the
-  code and its English title. Tick
+  `index.json`). Otherwise the brand you picked gives the make. If the make is
+  unknown, the search uses the code and its English title. Tick
   **Search in Arabic** to search in Arabic. The VIN itself is never sent.
-* **Live data:** pick values on the side list, click **Start**. The table shows
-  value, unit, min and max. Choose one or two values under the table to draw them
-  on the graph (last 60 seconds). The cycle interval is 0.2 s minimum by default;
-  if a vehicle rejects a multi-PID reply, the app falls back to single-PID requests.
+* **Live data** (the menu item opens the engine's page on Live data): pick
+  values on the side list, click **Start**. The table shows value, unit, min
+  and max. Choose one or two values under the table to draw them on the graph
+  (last 60 seconds). The cycle interval is 0.2 s minimum by default; if a
+  vehicle rejects a multi-PID reply, the app falls back to single-PID requests.
 * **Report** (menu or bottom button) writes a PDF diagnostic report, titled with the brand you
   picked (for example "Toyota Vehicle Diagnostic Report"). In order it shows:
   vehicle information (make, year, VIN, odometer, license plate), customer
@@ -197,18 +219,17 @@ click **Connect**, then **Continue**.
   * "Active" means the module said the fault is present right now (UDS modules
     only). OBD2 codes have no such flag, so they show Stored / Pending / Permanent.
   * It asks whether to include the VIN, since reports may be shared.
-* **Clear codes…** first checks the battery (warns below 12.0 V or if unknown), then
-  explains what will be erased (codes, freeze frame data, readiness monitors) and
-  that permanent codes stay until the car confirms the repair.
-* **Modules** tab (Toyota / Lexus for now): **Scan modules** asks every module in
-  the brand file (engine, transmission, ABS, airbag, body, cluster) whether it is
-  there, finds out whether it speaks UDS or "KWP2000 on CAN", and reads its fault
-  codes (stored, pending, history) and identification. A module that does not
-  answer is shown in grey: not every car has every module. Addresses that have
-  not been confirmed on a real car are marked **Unverified** (yellow rows).
-  **Clear this module's codes…** uses the same battery check and confirmation as
-  the OBD2 clear, and only touches the selected module. Module codes are also in
-  the PDF report.
+* **Clearing codes** (Quick Erase, or **Clear this unit's codes**) first checks
+  the battery (warns below 12.0 V or if unknown), then explains what will be
+  erased (codes, freeze frame data, readiness monitors) and that permanent
+  codes stay until the car confirms the repair.
+* **Modules** (Toyota / Lexus for now): Fault Scan asks every module in the
+  brand file (engine, transmission, ABS, airbag, body, cluster) whether it is
+  there, finds out whether it speaks UDS or "KWP2000 on CAN", and reads its
+  fault codes (stored, pending, history) and identification. A module that does
+  not answer is shown in grey: not every car has every module. Addresses that
+  have not been confirmed on a real car say so under **ECU information**.
+  Module codes are also in the PDF report.
 
 ## 3. First test on a real car
 
@@ -289,7 +310,8 @@ diag/
 │  ├─ gui/                    the window: app.py, home.py (brand screen),
 │  │                          connect_page.py (step 2), side_menu.py,
 │  │                          autoscan_page.py and topology_view.py (step 3
-│  │                          Auto scan), status_icons.py (battery, VCI and
+│  │                          Auto scan), units_page.py (Control units: tiles
+│  │                          and one unit's page), status_icons.py (battery, VCI and
 │  │                          internet icons), report_form.py (report details
 │  │                          window), widgets.py, dialogs.py
 │  ├─ probe.py                command-line test tool

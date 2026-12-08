@@ -10,7 +10,8 @@ report uses the same rows, so the counts always match.
 
 Top right: the total number of fault codes and the scan progress. In
 Topology a click selects a box and a double-click (or Enter System) opens
-it. "Open" shows the unit's codes on this page; Back returns to the views.
+it; in the List one click opens it. A unit opens on the Control units page
+(gui/units_page.py), on its Fault codes; its Back returns here.
 """
 
 from __future__ import annotations
@@ -19,10 +20,9 @@ import tkinter as tk
 from tkinter import font as tkfont
 from tkinter import ttk
 
-from ..presentation import unit_code_groups, unit_status_text
 from ..quickscan import SYS_ERROR, SYS_FAULTS, SYS_OK, ScanSummary, SystemRow
 from .topology_view import TopologyView
-from .widgets import MUTED, CodesView
+from .widgets import MUTED
 
 TOPOLOGY, LIST = "topology", "list"
 FONT = ("Segoe UI", 10)
@@ -42,7 +42,6 @@ class AutoScanPage(ttk.Frame):
         s, e = app.start, app.end
         self.rows: dict[str, SystemRow] = {}
         self.view = tk.StringVar(value=TOPOLOGY)
-        self.open_key: str | None = None        # the unit whose codes are shown
 
         self.views = ttk.Frame(self)
         self.views.pack(fill="both", expand=True)
@@ -101,36 +100,10 @@ class AutoScanPage(ttk.Frame):
         t.bind("<ButtonRelease-1>", self._tree_click)
         t.bind("<Return>", lambda e: self.open_unit(self.selected()))
 
-        self.unit_frame = ttk.Frame(self)
-        self._build_unit_view()
         self._switch()
-
-    def _build_unit_view(self):
-        """One control unit's codes: Back, its name, its result, then the codes."""
-        app, tr, f = self.app, self.tr, self.unit_frame
-        top = ttk.Frame(f)
-        top.pack(fill="x")
-        self.unit_back = ttk.Button(top, text=tr.ui(tr("autoscan.back_to_list")),
-                                    command=self.close_unit, width=18)
-        self.unit_back.pack(side=app.start, anchor="n", padx=(0, 12) if not tr.rtl else (12, 0))
-        texts = ttk.Frame(top)
-        texts.pack(side=app.start, fill="x", expand=True)
-        self.unit_name = tk.StringVar()
-        self.unit_status = tk.StringVar()
-        self.unit_note = tk.StringVar()
-        ttk.Label(texts, textvariable=self.unit_name, font=("Segoe UI Semibold", 17)).pack(
-            anchor=app.anchor)
-        self.unit_status_label = ttk.Label(texts, textvariable=self.unit_status,
-                                           font=("Segoe UI", 12, "bold"))
-        self.unit_status_label.pack(anchor=app.anchor)
-        ttk.Label(texts, textvariable=self.unit_note, font=("Segoe UI", 9),
-                  foreground=MUTED).pack(anchor=app.anchor)
-        self.unit_codes = CodesView(f, tr)
-        self.unit_codes.pack(fill="both", expand=True, pady=(8, 0))
 
     # ------------------------------------------------------------------ views
     def show_view(self, key: str):
-        self.close_unit()
         self.view.set(key)
         self._switch()
 
@@ -184,11 +157,6 @@ class AutoScanPage(ttk.Frame):
                            else tr.ui(tr("summary.not_scanned_yet")))
         self.total_label.configure(foreground=WARNING_RED if summary.total() else "")
         self.select(keep if keep in self.rows else None)
-        if self.open_key is not None:       # new codes (e.g. after Quick Erase): show them
-            if self.open_key in self.rows:
-                self.open_unit(self.open_key)
-            else:
-                self.close_unit()
 
     def set_progress(self, fraction: float | None):
         """0..1 while scanning; None hides the number (nothing scanned yet)."""
@@ -197,35 +165,10 @@ class AutoScanPage(ttk.Frame):
 
     # ------------------------------------------------------------------ one unit
     def open_unit(self, key: str | None):
-        """Show one control unit's fault codes (from what was already read)."""
-        row = self.rows.get(key) if key else None
-        if row is None:
-            return
-        tr = self.tr
-        self.select(key)
-        self.open_key = key
-        self.unit_name.set(tr.ui(row.name))
-        self.unit_status.set(tr.ui(unit_status_text(row, tr)))
-        self.unit_status_label.configure(foreground=RESULT_FG.get(row.result, MUTED))
-        note = tr("autoscan.unit_address", address=row.address)
-        if row.note:
-            note = f"{note}  ·  {row.note}"
-        self.unit_note.set(tr.ui(note, 150))
-        if row.result in (SYS_OK, SYS_FAULTS):
-            self.unit_codes.show_groups(unit_code_groups(row, tr))
-        else:
-            self.unit_codes.show_message(tr("autoscan.unit_not_read"))
-        self.views.pack_forget()
-        self.unit_frame.pack(fill="both", expand=True)
-        self.app.unit_opened(key)
-
-    def close_unit(self):
-        if self.open_key is None:
-            return
-        self.open_key = None
-        self.unit_frame.pack_forget()
-        self.views.pack(fill="both", expand=True)
-        self.app.unit_opened(None)
+        """Open one control unit on the Control units page (its Fault codes)."""
+        if key in self.rows:
+            self.select(key)
+            self.app.open_unit_page(key, "codes", "auto_scan")
 
     # ------------------------------------------------------------------ selection
     def selected(self) -> str | None:

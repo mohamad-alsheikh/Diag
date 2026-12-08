@@ -34,6 +34,14 @@ def draw_icon(c: tk.Canvas, kind: str, color: str):
                 c.create_rectangle(x, y, x + 6, y + 6, outline=color, width=2)
     elif kind == "live":                     # a pulse line
         c.create_line(1, 10, 5, 10, 7, 4, 10, 15, 12, 9, 17, 9, fill=color, width=2)
+    elif kind == "info":                     # an "i" in a circle
+        c.create_oval(2, 2, 16, 16, outline=color, width=2)
+        c.create_line(9, 8, 9, 13, fill=color, width=2)
+        c.create_line(9, 5, 9, 6, fill=color, width=2)
+    elif kind == "codes":                    # a warning triangle
+        c.create_polygon(9, 2, 17, 16, 1, 16, outline=color, fill="", width=2)
+        c.create_line(9, 7, 9, 11, fill=color, width=2)
+        c.create_line(9, 13, 9, 14, fill=color, width=2)
     elif kind == "report":                   # a page with lines
         c.create_rectangle(3, 1, 15, 17, outline=color, width=2)
         for y in (6, 10, 13):
@@ -43,12 +51,20 @@ def draw_icon(c: tk.Canvas, kind: str, color: str):
             c.create_line(2, y, 16, y, fill=color, width=2)
 
 
+# the main menu is dark; the menu inside a control unit is light
+DARK = {"bg": MENU_BG, "fg": ITEM_FG, "active_bg": ACTIVE_BG, "active_fg": ITEM_FG,
+        "hover_bg": HOVER_BG}
+LIGHT = {"bg": "#e8edf3", "fg": "#1f2937", "active_bg": ACTIVE_BG, "active_fg": "#ffffff",
+         "hover_bg": "#d5dde7"}
+
+
 class SideMenu(tk.Frame):
     """items: (key, label, command, icon). A page item stays highlighted;
     an action item (Report) runs and leaves the highlight where it was."""
 
-    def __init__(self, parent, tr, items, bottom_items=(), width=190):
-        super().__init__(parent, bg=MENU_BG, width=width)
+    def __init__(self, parent, tr, items, bottom_items=(), width=190, colors=None):
+        self.colors = colors or DARK
+        super().__init__(parent, bg=self.colors["bg"], width=width)
         self.tr = tr
         self.pack_propagate(False)
         self.rows: dict[str, tuple[tk.Frame, tk.Canvas, tk.Label, str]] = {}
@@ -61,13 +77,14 @@ class SideMenu(tk.Frame):
             self._add(key, label, command, icon, anchor, "bottom")
 
     def _add(self, key, label, command, icon, anchor, side):
-        row = tk.Frame(self, bg=MENU_BG, cursor="hand2")
+        col = self.colors
+        row = tk.Frame(self, bg=col["bg"], cursor="hand2")
         row.pack(side=side, fill="x", pady=1)
         s = "right" if self.tr.rtl else "left"
-        c = tk.Canvas(row, width=18, height=18, bg=MENU_BG, highlightthickness=0)
+        c = tk.Canvas(row, width=18, height=18, bg=col["bg"], highlightthickness=0)
         c.pack(side=s, padx=(14, 10) if not self.tr.rtl else (10, 14), pady=10)
-        draw_icon(c, icon, ITEM_FG)
-        lab = tk.Label(row, text=self.tr.ui(label), bg=MENU_BG, fg=ITEM_FG, font=FONT,
+        draw_icon(c, icon, col["fg"])
+        lab = tk.Label(row, text=self.tr.ui(label), bg=col["bg"], fg=col["fg"], font=FONT,
                        anchor=anchor)
         lab.pack(side=s, fill="x", expand=True)
         self.rows[key] = (row, c, lab, icon)
@@ -92,8 +109,10 @@ class SideMenu(tk.Frame):
 
     def _paint(self, key: str, hover: bool = False):
         row, c, lab, icon = self.rows[key]
-        bg = ACTIVE_BG if key == self.active else HOVER_BG if hover else MENU_BG
-        font = FONT_BOLD if key == self.active else FONT
+        col, active = self.colors, key == self.active
+        bg = col["active_bg"] if active else col["hover_bg"] if hover else col["bg"]
+        fg = col["active_fg"] if active else col["fg"]
         for w in (row, c):
             w.configure(bg=bg)
-        lab.configure(bg=bg, font=font)
+        draw_icon(c, icon, fg)
+        lab.configure(bg=bg, fg=fg, font=FONT_BOLD if active else FONT)

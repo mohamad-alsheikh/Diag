@@ -28,22 +28,18 @@ from ..applog import LOG_DIR, setup_logging
 from ..erase import apply_result, plan_quick_erase, run_quick_erase
 from ..brand_index import load_brand_index
 from ..i18n import LANGUAGES, Translator
-from ..diag import (MODULE_KINDS, NOT_SCANNED, BrandDataError, ModuleResult, clear_module,
-                    load_brand)
-from ..diag import scan_modules as run_module_scan
-from ..diag.scan import scan_module
+from ..diag import NOT_SCANNED, BrandDataError, ModuleResult, load_brand
 from ..j2534 import PYTHON_BITS, J2534Error, list_devices
 from ..j2534 import constants as J2534
 from ..obd import PIDS, PROTOCOLS, ObdClient, ObdCommunicationError, ObdError
-from ..presentation import (MODULE_HELP, battery_no_power, battery_text, clear_explanation,
-                            codes_summary, format_value, group_dtcs, is_number, mil_text,
-                            module_clear_body, module_clear_result_body,
-                            module_display_label, module_dtcs, module_label, module_row,
-                            module_status_text, module_summary, pid_name,
-                            quick_erase_body, quick_erase_result_body, unit_name)
+from ..presentation import (battery_no_power, battery_text, clear_explanation,
+                            format_value, is_number, live_pids_for, mil_text,
+                            module_label, pid_name,
+                            quick_erase_body, quick_erase_result_body, unit_clear_body,
+                            unit_name)
 from ..quickscan import (BUSY_STATES, COMPLETE, CONNECTED, CONNECTING, DISCONNECTED, FAILED,
                          IDENTIFY, IDENTIFYING, MODULES, PARTIAL, SCANNING,
-                         SessionStatus, build_summary,
+                         ScanSummary, SessionStatus, build_summary,
                          progress_fraction, run_quick_scan, scan_outcome, scan_steps,
                          status_texts)
 from ..report import ReportError, SessionSnapshot, build_report, default_filename, write_pdf
@@ -60,12 +56,13 @@ from .home import BrandHome
 from .connect_page import ConnectPage
 from .side_menu import SideMenu
 from .status_icons import StatusIcons
+from .units_page import AUTO_SCAN, CODES, LIVE, UNITS, UnitsPage
 from .report_form import ask_details
 from .validation import (battery_voltage_warning, clear_result_text,
                          j2534_discovery_notice, live_data_loss_check_due,
                          parse_poll_interval, report_error_message,
                          translated_error_message)
-from .widgets import MUTED, CodesView, LiveGraph
+from .widgets import MUTED, LiveGraph
 
 log = logging.getLogger("cardiag.gui")
 
@@ -170,9 +167,7 @@ class App:
 
         # module scan (UDS / KWP on CAN)
         self.module_results: list[ModuleResult] | None = None
-        self.scan_running = False
         self.scan_stop = threading.Event()
-        self.selected_module_uid: int | None = None
 
         # Quick Scan and the session status bar
         self.session = SessionStatus(DISCONNECTED)
@@ -180,7 +175,10 @@ class App:
         self.back_after_quick = False
         self.obd_error_key: str | None = None    # why the last OBD2 code read failed
         self.selected_system: str | None = None  # Auto scan selection (SystemRow.key)
-        self.open_unit: str | None = None        # the unit whose codes are open, if any
+        self.open_unit: str | None = None        # the control unit open on its page, if any
+        self.unit_section = CODES                # its section: info, codes or live
+        self.unit_from = UNITS                   # where its Back returns: units or auto_scan
+        self.live_ecu: int | None = None         # the OBD2 unit live data reads (None: engine)
         self.scan_progress: float | None = None  # Quick Scan progress, 0..1
 
         # The brand screen comes first. choice is the picked brand (None for
@@ -435,6 +433,16 @@ class App:
         self.footer_wrapped = False
         bar.bind("<Configure>", lambda e: self._fit_footer())
 
+    def _queue_fit_footer(self):
+        """Fit the footer once the window is idle (one pending call at most,
+        cancelled when the window closes)."""
+        if getattr(self, "fit_footer_id", None) is None:
+            self.fit_footer_id = self.root.after_idle(self._fit_footer_now)
+
+    def _fit_footer_now(self):
+        self.fit_footer_id = None
+        self._fit_footer()
+
     def _fit_footer(self):
         """Keep the VIN and the car in one piece: on a narrow window the
         warning light goes first (never shown half); if the VIN and car still
@@ -472,7 +480,7 @@ class App:
             self.page_buttons.pack(side=self.start, before=self.esc_btn)
         elif not show and self.page_buttons.winfo_manager():
             self.page_buttons.pack_forget()
-        self.root.after_idle(self._fit_footer)      # after the buttons are measured again
+        self._queue_fit_footer()      # after the buttons are measured again
 
     def _vehicle_line(self) -> str:
         """'Toyota 2002': the brand picked on step 1 and the year from the VIN."""
@@ -519,7 +527,7 @@ class App:
             return
         self.info, self.dtcs, self.obd_error_key = {}, None, None
         self.session = SessionStatus(DISCONNECTED)
-        self.module_results, self.selected_module_uid = None, None
+        self.module_results, self.live_ecu = None, None
         self.live_pids, self.live_selection, self.live_values = [], None, {}
         self.live_stats, self.live_time, self.graph_keys = {}, None, [None, None]
         self.choice, self.brand, self.manual_vin = None, None, None
@@ -530,18 +538,18 @@ class App:
 
     def go_connect(self):
         """Step 3 -> step 2 (button or Esc). The connection stays open.
-        With a control unit's codes open, Esc first goes back to the list."""
+        With a control unit open, Esc first goes back (tiles or Auto scan)."""
         if self.screen != "main" or self.closing:
             return
-        if self.open_unit is not None and hasattr(self, "autoscan"):
-            self.autoscan.close_unit()
+        if self.open_unit is not None and hasattr(self, "units_page"):
+            self.close_unit_page()
             return
         if self.quick_running:
             # stop the Quick Scan first; step 2 opens when it has ended
             self.back_after_quick = True
             self.stop_scan()
             return
-        if self.connecting or self.clear_pending or self.report_busy or self.scan_running:
+        if self.connecting or self.clear_pending or self.report_busy:
             self._set_status(self.tr("home.back_busy"))
             return
         self.stop_live()
@@ -657,11 +665,10 @@ class App:
         ttk.Label(row2, textvariable=self.batt_note_var, font=FONT_BOLD,
                   foreground=WARNING_RED).pack(side=s, padx=10)
 
-    PAGE_OF_MENU = {"auto_scan": "vehicle_tab", "live": "live_tab", "log": "log_tab"}
-
     def _build_body(self):
         """Side menu (start side) and the page it shows. The pages sit in a
-        notebook whose tabs are hidden: the menu picks the page."""
+        notebook whose tabs are hidden: the menu picks the page. Live data is
+        a section of a control unit's page (the engine by default)."""
         body = ttk.Frame(self.root)
         body.pack(fill="both", expand=True, padx=8, pady=4)
         style = ttk.Style()
@@ -672,18 +679,12 @@ class App:
         self.autoscan = AutoScanPage(nb, self)
         self.vehicle_tab = self.autoscan
         self.systems_tree = self.autoscan.tree
-        self.codes_tab = self._build_codes_tab(nb)
-        self.modules_tab = self._build_modules_tab(nb)
-        self.live_tab = self._build_live_tab(nb)
+        self.units_page = UnitsPage(nb, self)
+        self.units_tab = self.units_page
+        self._build_live_panel(self.units_page.live_host)
         self.log_tab = self._build_log_tab(nb)
-        pages = [(self.vehicle_tab, "tab.vehicle"), (self.codes_tab, "tab.codes"),
-                 (self.modules_tab, "tab.modules"), (self.live_tab, "tab.live"),
-                 (self.log_tab, "tab.log")]
-        if self.brand is None:
-            # generic OBD2 mode: engine codes and live data only. The modules
-            # page is still built (other code refers to it) but not shown.
-            pages.pop(2)
-        for frame, key in pages:
+        for frame, key in ((self.vehicle_tab, "menu.auto_scan"), (self.units_tab, "menu.units"),
+                           (self.log_tab, "menu.log")):
             nb.add(frame, text=self.T(key))
         items = [("auto_scan", self.tr("menu.auto_scan"),
                   lambda: self.show_page("auto_scan"), "auto_scan"),
@@ -700,14 +701,14 @@ class App:
         self._page_changed()
 
     def show_page(self, key: str):
-        """A menu item: auto_scan, units (the brand's modules, or the OBD2
-        codes in generic mode), live or log."""
-        if key == "units":
-            page = self.modules_tab if self.brand is not None else self.codes_tab
-        else:
-            page = getattr(self, self.PAGE_OF_MENU[key])
-        if key == "auto_scan":
-            self.autoscan.close_unit()
+        """A menu item: auto_scan, units (the tiles), live (the engine's live
+        data, on its unit page) or log."""
+        if key == "live":
+            self.open_live_data()
+            return
+        if self.open_unit is not None:
+            self.close_unit_page(go_back=False)
+        page = {"auto_scan": self.vehicle_tab, "units": self.units_tab, "log": self.log_tab}[key]
         self.nb.select(page)
         self._page_changed()
 
@@ -716,11 +717,13 @@ class App:
             return
         current = self.nb.select()
         self._show_page_buttons(current == str(self.vehicle_tab))
-        for key, attr in (("auto_scan", "vehicle_tab"), ("units", "codes_tab"),
-                          ("units", "modules_tab"), ("live", "live_tab"), ("log", "log_tab")):
-            if current == str(getattr(self, attr)):
-                self.menu.set_active(key)
-                return
+        if current == str(self.units_tab):
+            live = self.open_unit is not None and self.unit_section == LIVE
+            self.menu.set_active("live" if live else "units")
+        elif current == str(self.log_tab):
+            self.menu.set_active("log")
+        else:
+            self.menu.set_active("auto_scan")
 
     # ---------------------------------------------------------------- systems summary
     def _summary(self):
@@ -734,6 +737,7 @@ class App:
         scanned = not (self.dtcs is None and self.module_results is None
                        and not self.obd_error_key)
         self.autoscan.show(summary, scanned)
+        self.units_page.show(summary)
         self._set_connected(self.obd is not None)
 
     def system_selected(self, key: str | None):
@@ -744,90 +748,103 @@ class App:
 
     def enter_system(self):
         """Enter System (or a double-click, or a click in the List): the
-        selected control unit's codes, from what was already read (no new scan)."""
+        selected control unit's page, on its Fault codes, from what was
+        already read (no new scan). Its Back returns to Auto scan."""
         if self.selected_system:
+            self.open_unit_page(self.selected_system, CODES, AUTO_SCAN)
+
+    # ---------------------------------------------------------------- one control unit
+    def open_unit_page(self, key: str, section: str = CODES, came_from: str = UNITS):
+        """Open one control unit on the Control units page. Nothing is sent
+        to the car; live data starts only with its Start button."""
+        row = self.units_page.rows.get(key)
+        if row is None:
+            return
+        if key != self.open_unit:
+            self.stop_live()
+        if row.obd_ecu is not None and row.obd_ecu != self._live_unit():
+            self._set_live_ecu(row.obd_ecu)
+        self.open_unit, self.unit_from = key, came_from
+        self.unit_section = section
+        self.units_page.open_unit(key, section, came_from)
+        self.nb.select(self.units_tab)
+        self._page_changed()
+        self._set_connected(self.obd is not None)
+
+    def show_unit_section(self, section: str):
+        """ECU information, Fault codes or Live data of the open unit."""
+        if self.open_unit is None:
+            return
+        if section != LIVE:
+            self.stop_live()
+        self.unit_section = section
+        self.units_page.show_section(section)
+        self._page_changed()
+
+    def close_unit_page(self, go_back: bool = True):
+        """Back (or Esc): to the tiles, or to Auto scan if it was opened there."""
+        if self.open_unit is None:
+            return
+        self.stop_live()
+        came_from = self.unit_from
+        self.open_unit, self.unit_from, self.unit_section = None, UNITS, CODES
+        self.units_page.close_unit()
+        if go_back and came_from == AUTO_SCAN:
             self.nb.select(self.vehicle_tab)
-            self.autoscan.open_unit(self.selected_system)
-            self._page_changed()
+        self._page_changed()
+        self._set_connected(self.obd is not None)
 
-    def unit_opened(self, key: str | None):
-        """The Auto scan page opened (key) or closed (None) a unit's codes."""
-        self.open_unit = key
+    def open_live_data(self):
+        """The menu's Live data: the engine's unit page, on Live data. The
+        engine is the OBD2 unit that gives the most data (ObdClient.engine_ecu)."""
+        rows = [r for r in self.units_page.rows.values() if r.obd_ecu is not None]
+        engine = self.obd.engine_ecu if self.obd else None
+        row = next((r for r in rows if r.obd_ecu == engine), rows[0] if rows else None)
+        if row is None:
+            self.show_page("units")
+            self._set_status(self.tr("unitpage.live_no_unit"))
+            return
+        self.open_unit_page(row.key, LIVE, UNITS)
 
-    def _build_codes_tab(self, nb):
-        f = ttk.Frame(nb, padding=8)
-        top = ttk.Frame(f)
-        top.pack(fill="x")
-        self.read_codes_btn = ttk.Button(top, text=self.T("codes.read"), command=self.read_codes,
-                                         style="Accent.TButton", width=16)
-        self.read_codes_btn.pack(side=self.start)
-        self.clear_codes_btn = ttk.Button(top, text=self.T("codes.clear"), command=self.clear_codes,
-                                          width=16)
-        self.clear_codes_btn.pack(side=self.start, padx=6)
-        self.codes_summary = tk.StringVar(value="")
-        ttk.Label(top, textvariable=self.codes_summary, font=FONT_BOLD).pack(side=self.start, padx=12)
-        self.codes_search = self._build_search_bar(f, "codes")
-        self.codes_search["bar"].pack(fill="x", pady=(8, 0))
-        self.codes_view = CodesView(f, self.tr,
-                                    on_select=lambda c: self._code_selected("codes", c))
-        self.codes_view.pack(fill="both", expand=True, pady=(6, 0))
-        return f
+    def unit_details(self, row) -> tuple[ModuleResult | None, str | None]:
+        """For ECU information: the unit's module scan result (or its brand
+        module, not scanned yet) and the name it gave over OBD2 (Mode 09)."""
+        result = None
+        if row.module_uid is not None:
+            result = next((r for r in self._module_results_or_plan()
+                           if r.module.uid == row.module_uid), None)
+        name = next((n for e, n, _, _ in self.info.get("ecus", []) if e == row.obd_ecu), None)
+        return result, name
 
-    def _build_modules_tab(self, nb):
-        f = ttk.Frame(nb, padding=8)
-        top = ttk.Frame(f)
-        top.pack(fill="x")
-        self.scan_btn = ttk.Button(top, text=self.T("modules.scan"), command=self.scan_modules,
-                                   style="Accent.TButton", width=16)
-        self.scan_btn.pack(side=self.start)
-        # the bottom Stop is only on the Auto scan page: this one stops the module scan here
-        self.module_stop_btn = ttk.Button(top, text=self.T("session.stop"), command=self.stop_scan,
-                                          width=9)
-        self.module_stop_btn.pack(side=self.start, padx=(6, 0) if not self.rtl else (0, 6))
-        self.module_clear_btn = ttk.Button(top, text=self.T("modules.clear"),
-                                           command=self.clear_module_codes)
-        self.module_clear_btn.pack(side=self.start, padx=6)
-        self.modules_summary = tk.StringVar(value="")
-        brand_name = self.brand.name(self.tr.lang) if self.brand else "-"
-        ttk.Label(top, text=self.T("modules.brand", brand=brand_name), font=FONT,
-                  foreground=MUTED).pack(side=self.end)
-        for key in ("modules.intro", "modules.legend"):
-            ttk.Label(f, text=self.U(self.tr(key), 105), font=("Segoe UI", 9), foreground=MUTED,
-                      justify="right" if self.rtl else "left").pack(anchor=self.anchor, pady=(4, 0))
+    def _unit_plan(self):
+        """What 'Clear this unit's codes' would clear: Quick Erase's plan for
+        the open unit alone (OBD2 Mode 04 and/or the module clear)."""
+        row = self.units_page.rows.get(self.open_unit) if self.open_unit else None
+        if row is None:
+            return None, None
+        return row, plan_quick_erase(ScanSummary([row]), self.module_results)
 
-        # module list on top, the selected module's details and codes below
-        # (full width, so long descriptions are not cut off)
-        pw = ttk.Panedwindow(f, orient="vertical")
-        pw.pack(fill="both", expand=True, pady=(6, 0))
-        left = ttk.Frame(pw)
-        self.module_tree = self._make_tree(left, [
-            ("name", "modules.col_name", 250, "text", True),
-            ("address", "modules.col_address", 120, "text", False),
-            ("protocol", "modules.col_protocol", 110, "text", False),
-            ("status", "modules.col_status", 110, "text", True),
-            ("codes", "modules.col_codes", 60, "num", False),
-            ("data", "modules.col_data", 90, "text", False)], height=4)
-        self.module_tree.tag_configure("silent", foreground=MUTED)
-        self.module_tree.tag_configure("error", foreground=WARNING_RED)
-        self.module_tree.tag_configure("unverified", background="#fff8e1")
-        self.module_tree.pack(fill="both", expand=True)
-        self.module_tree.bind("<<TreeviewSelect>>", lambda e: self._show_module_details())
-        under = ttk.Frame(left)
-        under.pack(fill="x", pady=(6, 0))
-        ttk.Button(under, text=self.T("modules.show_all"),
-                   command=self._show_all_modules).pack(side=self.start)
-        # the scan summary sits here, where it has the room (the top row is full of buttons)
-        ttk.Label(under, textvariable=self.modules_summary, font=FONT_BOLD).pack(
-            side=self.start, padx=12)
-        lower = ttk.Frame(pw)
-        self.modules_search = self._build_search_bar(lower, "modules")
-        self.modules_search["bar"].pack(fill="x", pady=(6, 0))
-        self.module_codes_view = CodesView(lower, self.tr,
-                                           on_select=lambda c: self._code_selected("modules", c))
-        self.module_codes_view.pack(fill="both", expand=True, pady=(6, 0))
-        pw.add(left, weight=0)
-        pw.add(lower, weight=1)
-        return f
+    def clear_unit_codes(self):
+        """The battery check, the confirmation (with the airbag warning for the
+        airbag module), then the existing clears, then a fresh read."""
+        if not self.obd or self.clear_pending or self.quick_running:
+            return
+        row, plan = self._unit_plan()
+        if row is None or plan.empty:
+            return
+        self.clear_codes(confirm=lambda obd: self._confirm_clear_unit(obd, row, plan))
+
+    def _confirm_clear_unit(self, obd: ObdClient, row, plan):
+        tr = self.tr
+        module = plan.modules[0].module if plan.modules else None
+        choice = dialogs.ask(self.root, tr, tr("unitpage.clear_title", unit=row.name),
+                             unit_clear_body(row, module, tr),
+                             [("clear", tr("clear.confirm")), ("cancel", tr("dialog.cancel"))],
+                             icon="warning", default="cancel", cancel="cancel", width=78)
+        if choice != "clear" or self.obd is not obd:
+            self._finish_clear(tr("status.clear_cancelled"))
+            return
+        self._run_erase(obd, plan, tr("unitpage.clear_title", unit=row.name), row.key)
 
     # ---------------------------------------------------------------- web search
     def _build_search_bar(self, parent, tab: str) -> dict:
@@ -846,7 +863,7 @@ class App:
         return {"bar": bar, "code": None, "code_var": code_var, "buttons": (google, youtube)}
 
     def _search_parts(self, tab: str) -> dict:
-        return self.codes_search if tab == "codes" else self.modules_search
+        return self.units_page.search
 
     def _code_selected(self, tab: str, code: str | None):
         parts = self._search_parts(tab)
@@ -876,62 +893,75 @@ class App:
         self.settings["search_lang"] = "ar" if self.search_arabic.get() else "en"
         save_settings(self.settings)
 
-    def _build_live_tab(self, nb):
-        f = ttk.Frame(nb, padding=8)
+    def _build_live_panel(self, f):
+        """OBD2 live data of one unit (the open unit's page, Live data)."""
         pw = ttk.Panedwindow(f, orient="horizontal")
         pw.pack(fill="both", expand=True)
 
         side = ttk.Frame(pw)
-        ttk.Label(side, text=self.U(self.tr("live.params_title"), 46), font=FONT,
-                  justify="right" if self.rtl else "left").pack(anchor=self.anchor)
-        self.pid_tree = self._make_tree(side, [("name", "live.col_param", 260, "text", True)],
+        ttk.Label(side, text=self.U(self.tr("live.params_title"), 28), font=("Segoe UI", 9),
+                  foreground=MUTED, justify="right" if self.rtl else "left").pack(
+            anchor=self.anchor)
+        # the buttons and the interval are packed first, at the bottom: on a
+        # short window the list gets shorter, the buttons stay visible
+        interval = ttk.Frame(side)
+        interval.pack(side="bottom", fill="x", pady=(4, 0))
+        # the label above the box: the side list can be narrow
+        ttk.Label(interval, text=self.T("live.interval"), font=("Segoe UI", 9)).pack(
+            anchor=self.anchor)
+        self.live_interval_var = tk.StringVar(value=self.settings.get("live_interval", "0.2"))
+        self.live_interval_box = ttk.Spinbox(interval, from_=0.2, to=5.0, increment=0.1, width=5,
+                                             font=FONT, textvariable=self.live_interval_var)
+        self.live_interval_box.pack(anchor=self.anchor)
+        ttk.Button(side, text=self.T("live.pick_common"), command=self.pick_common_pids).pack(
+            side="bottom", anchor=self.anchor, pady=(4, 0))
+        # Start and Stop on their own row: the list stays narrow on a small window
+        btns = ttk.Frame(side)
+        btns.pack(side="bottom", fill="x", pady=(4, 0))
+        self.live_start_btn = ttk.Button(btns, text=self.T("live.start"), command=self.start_live,
+                                         style="Accent.TButton", width=7)
+        self.live_start_btn.pack(side=self.start)
+        self.live_stop_btn = ttk.Button(btns, text=self.T("live.stop"), command=self.stop_live, width=7)
+        self.live_stop_btn.pack(side=self.start, padx=6)
+        self.pid_tree = self._make_tree(side, [("name", "live.col_param", 160, "text", True)],
                                         selectmode="extended")
         self.pid_tree.pack(fill="both", expand=True, pady=4)
-        btns = ttk.Frame(side)
-        btns.pack(fill="x")
-        ttk.Button(btns, text=self.T("live.pick_common"), command=self.pick_common_pids).pack(side=self.start)
-        self.live_start_btn = ttk.Button(btns, text=self.T("live.start"), command=self.start_live,
-                                         style="Accent.TButton", width=9)
-        self.live_start_btn.pack(side=self.start, padx=6)
-        self.live_stop_btn = ttk.Button(btns, text=self.T("live.stop"), command=self.stop_live, width=9)
-        self.live_stop_btn.pack(side=self.start)
 
         main = ttk.Frame(pw)
-        controls = ttk.Frame(main)
-        controls.pack(fill="x")
         self.live_rate = tk.StringVar(value=self.T("live.rate_idle"))
-        ttk.Label(controls, textvariable=self.live_rate, font=FONT).pack(side=self.start)
-        self.live_interval_var = tk.StringVar(value=self.settings.get("live_interval", "0.2"))
-        ttk.Spinbox(controls, from_=0.2, to=5.0, increment=0.1, width=6, font=FONT,
-                    textvariable=self.live_interval_var).pack(side=self.end)
-        ttk.Label(controls, text=self.T("live.interval"), font=FONT).pack(side=self.end, padx=4)
+        ttk.Label(main, textvariable=self.live_rate, font=FONT).pack(anchor=self.anchor)
 
         vp = ttk.Panedwindow(main, orient="vertical")
         vp.pack(fill="both", expand=True, pady=(4, 0))
         table_frame = ttk.Frame(vp)
+        # five rows asked for (it grows with the window), so the graph keeps room
         self.live_tree = self._make_tree(table_frame, [
-            ("name", "live.col_param", 300, "text", True),
-            ("value", "live.col_value", 110, "num", False),
-            ("unit", "live.col_unit", 110, "text", False),
-            ("min", "live.col_min", 90, "num", False),
-            ("max", "live.col_max", 90, "num", False)], style="Live.Treeview")
+            ("name", "live.col_param", 190, "text", True),
+            ("value", "live.col_value", 80, "num", True),
+            ("unit", "live.col_unit", 70, "text", True),
+            ("min", "live.col_min", 65, "num", True),
+            ("max", "live.col_max", 65, "num", True)], height=5, style="Live.Treeview")
         self.live_tree.tag_configure("odd", background="#f5f7fa")
         self.live_tree.pack(fill="both", expand=True)
+        self.live_tree.bind("<Configure>", lambda e: self._fit_live_columns(e.width))
         vp.add(table_frame, weight=3)
 
         graph_frame = ttk.Frame(vp)
         sel = ttk.Frame(graph_frame)
         sel.pack(fill="x", pady=(6, 2))
         self.graph_combos = []
+        # label, box, label, box (mirrored in Arabic); the boxes share the width
+        cols = [0, 1, 2, 3] if not self.rtl else [3, 2, 1, 0]
         for i, key in enumerate(("live.graph_line1", "live.graph_line2")):
-            ttk.Label(sel, text=self.T(key), font=FONT, foreground=LiveGraph.COLORS[i]).pack(
-                side=self.start, padx=(0, 4) if not self.rtl else (4, 0))
-            cb = ttk.Combobox(sel, state="readonly", width=30, font=FONT,
+            ttk.Label(sel, text=self.T(key), font=FONT, foreground=LiveGraph.COLORS[i]).grid(
+                row=0, column=cols[2 * i], padx=4)
+            cb = ttk.Combobox(sel, state="readonly", width=8, font=FONT,
                               justify="right" if self.rtl else "left")
-            cb.pack(side=self.start, padx=(0, 16) if not self.rtl else (16, 0))
+            cb.grid(row=0, column=cols[2 * i + 1], sticky="ew", padx=(0, 8) if not self.rtl else (8, 0))
+            sel.columnconfigure(cols[2 * i + 1], weight=1)
             cb.bind("<<ComboboxSelected>>", lambda ev, idx=i: self._graph_choice(idx))
             self.graph_combos.append(cb)
-        self.graph = LiveGraph(graph_frame, self.tr, height=220)
+        self.graph = LiveGraph(graph_frame, self.tr, height=150)
         self.graph.pack(fill="both", expand=True)
         vp.add(graph_frame, weight=2)
 
@@ -941,7 +971,6 @@ class App:
         else:
             pw.add(side, weight=1)
             pw.add(main, weight=3)
-        return f
 
     def _build_log_tab(self, nb):
         f = ttk.Frame(nb, padding=8)
@@ -965,14 +994,14 @@ class App:
             self.batt_var.set(self.T("bar.battery", value="--"))
         if self.obd is not None and (self.iface_label or self.iface_is_sim):
             self.info_vars["interface"].set(self._iface_text())
-        self._show_codes_view()
-        self._show_modules()
+        self._show_summary()
         self.autoscan.set_progress(self.scan_progress)
         if self.selected_system:
             self.autoscan.select(self.selected_system)
-        if self.open_unit:
-            self.autoscan.open_unit(self.open_unit)
         self._fill_pid_list()
+        if self.open_unit:
+            key, self.open_unit = self.open_unit, None
+            self.open_unit_page(key, self.unit_section, self.unit_from)
         if self.live_pids:
             self._prepare_live_table(self.live_pids)
             self._update_live_table(self.live_values)
@@ -1098,27 +1127,20 @@ class App:
             self.status_icons.protocol = protocol
             self.status_icons.set_vci(self._vci_name())
         state = "normal" if connected else "disabled"
-        for b in (self.read_codes_btn, self.live_start_btn, self.live_stop_btn):
+        for b in (self.live_start_btn, self.live_stop_btn):
             b.configure(state=state)
-        busy = self.clear_pending or self.scan_running or self.quick_running
+        busy = self.clear_pending or self.quick_running
         has_codes = not plan_quick_erase(self._summary(), self.module_results).empty
         self.erase_btn.configure(state="normal" if connected and not busy and has_codes
                                  else "disabled")
         self.report_btn.configure(state="disabled" if self.report_busy else "normal")
         self.enter_btn.configure(state="normal" if self.selected_system else "disabled")
-        self.read_codes_btn.configure(state="normal" if connected and not busy else "disabled")
         self.quick_btn.configure(state="normal" if connected and not busy and not self.connecting
                                  else "disabled")
-        self.stop_btn.configure(state="normal" if self.quick_running or self.scan_running
-                                else "disabled")
-        self.module_stop_btn.configure(state="normal" if self.scan_running else "disabled")
-        self.clear_codes_btn.configure(state="disabled" if not connected or busy else "normal")
-        self.scan_btn.configure(state="normal" if connected and self.brand and not busy
-                                else "disabled")
-        selected = self._selected_module_result()
-        self.module_clear_btn.configure(
-            state="normal" if connected and not busy and selected and selected.answered
-            else "disabled")
+        self.stop_btn.configure(state="normal" if self.quick_running else "disabled")
+        _, plan = self._unit_plan()
+        self.units_page.clear_btn.configure(
+            state="normal" if connected and not busy and plan and not plan.empty else "disabled")
 
     def _set_connect_controls(self, connected: bool):
         self.connect_btn.configure(text=self.T("bar.disconnect") if connected else self.T("bar.connect"),
@@ -1213,7 +1235,7 @@ class App:
             self.bus, self.obd, opt, info = res
             self.iface_label, self.iface_is_sim = iface, is_sim
             self.dtcs, self.obd_error_key = None, None
-            self.module_results, self.selected_module_uid = None, None
+            self.module_results = None
             self.live_values, self.live_pids, self.live_selection = {}, [], None
             self._show_info(info)
             self._set_status(self.tr("status.connected", protocol=opt.label))
@@ -1291,7 +1313,7 @@ class App:
         self._show_battery(info.get("battery"))
         self.info_vars["mil"].set(self.U(self.tr("footer.mil", value=mil_text(info.get("mil"),
                                                                               self.tr))))
-        self.root.after_idle(self._fit_footer)
+        self._queue_fit_footer()
         self.info_vars["brand"].set(self.U(self._vehicle_line()))
         self._fill_pid_list()
         self._show_summary()
@@ -1343,6 +1365,13 @@ class App:
             except tk.TclError:
                 pass
             self.ui_poll_after_id = None
+        for after_id in (getattr(self, "fit_footer_id", None),):
+            if after_id is not None:
+                try:
+                    self.root.after_cancel(after_id)
+                except tk.TclError:
+                    pass
+        self.fit_footer_id = None
         try:
             self.root.destroy()
         except tk.TclError:
@@ -1363,26 +1392,14 @@ class App:
 
     def _codes_read(self, dtcs):
         self.dtcs, self.obd_error_key = dtcs, None
-        self._show_codes_view()
-        self._set_status(self.tr("status.codes_read", count=len(dtcs)))
-        self.nb.select(self.codes_tab)
-
-    def _show_codes_view(self):
         self._show_summary()
-        if self.dtcs is None:
-            self.codes_summary.set("")
-            self.codes_view.show_message(self.tr("codes.not_read"))
-            return
-        self.codes_summary.set(self.U(codes_summary(self.dtcs, self.tr)))
-        if not self.dtcs:
-            self.codes_view.show_message(self.tr("codes.none_found"))
-            return
-        self.codes_view.show_groups(group_dtcs(self.dtcs, self.tr, self.module_label))
+        self._set_status(self.tr("status.codes_read", count=len(dtcs)))
 
     def clear_codes(self, confirm=None):
         """Battery check, then 'confirm(obd)' (default: the OBD2 clear dialog).
-        The module clear uses the same battery check with its own dialog."""
-        if not self.obd or self.clear_pending or self.scan_running:
+        Quick Erase and the unit page's clear use the same battery check with
+        their own dialog."""
+        if not self.obd or self.clear_pending:
             return
         self.stop_live()
         self.clear_pending = True
@@ -1442,7 +1459,7 @@ class App:
         """Clear the codes of every system that has codes: the battery check,
         one confirmation (with the airbag warning when the airbag module is
         included), then the existing clear requests, then a fresh read."""
-        if not self.obd or self.clear_pending or self.scan_running or self.quick_running:
+        if not self.obd or self.clear_pending or self.quick_running:
             return
         plan = plan_quick_erase(self._summary(), self.module_results)
         if plan.empty:
@@ -1458,6 +1475,13 @@ class App:
         if choice != "clear" or self.obd is not obd:
             self._finish_clear(tr("status.clear_cancelled"))
             return
+        self._run_erase(obd, plan, tr("erase.title"))
+
+    def _run_erase(self, obd: ObdClient, plan, title: str, unit: str | None = None):
+        """After the confirmation: the clears of erase.run_quick_erase (OBD2
+        Mode 04 and the module clears), a fresh read, then the result. For
+        one unit (its key in 'unit') the result lists only that unit."""
+        tr = self.tr
         self._set_status(tr("status.clearing"))
         bus, brand = self.bus, self.brand
 
@@ -1471,11 +1495,12 @@ class App:
                 elif result.obd_error_key:
                     self.dtcs, self.obd_error_key = None, result.obd_error_key
             self.module_results = apply_result(self.module_results, result)
-            self._show_codes_view()
-            self._show_modules()
+            self._show_summary()
             after = self._summary()
+            if unit is not None:
+                after = ScanSummary([r for r in after.rows if r.key == unit])
             self._set_status(tr("erase.done", codes=after.total()))
-            dialogs.message(self.root, tr, tr("erase.title"), quick_erase_result_body(
+            dialogs.message(self.root, tr, title, quick_erase_result_body(
                 result, after, tr, self.module_label, lambda o: clear_result_text(o, tr)))
         self.worker.submit(lambda: run_quick_erase(obd, bus, brand, plan, confirmed=True),
                            ok, self._clear_failed)
@@ -1484,7 +1509,7 @@ class App:
     def quick_scan(self):
         """Vehicle info, OBD2 codes (03, 07, 0A) and, for a brand with module
         data, the module scan. Generic OBD2 mode never runs the module scan."""
-        if (not self.obd or self.quick_running or self.scan_running or self.clear_pending
+        if (not self.obd or self.quick_running or self.clear_pending
                 or self.connecting or self.closing):
             return
         self.stop_live()
@@ -1543,10 +1568,9 @@ class App:
             self._show_info(result.info)
         if result.dtcs is not None or result.obd_error_key:
             self.dtcs, self.obd_error_key = result.dtcs, result.obd_error_key
-            self._show_codes_view()
         if result.modules is not None:
-            self.module_results, self.selected_module_uid = result.modules, None
-            self._show_modules()
+            self.module_results = result.modules
+        self._show_summary()
         outcome = scan_outcome(result)
         summary = self._summary()
         if outcome == FAILED:
@@ -1576,188 +1600,59 @@ class App:
             # nothing answers any more: release the cable, keep the results
             self.disconnect()
         self._set_session(status)
+        self.close_unit_page(go_back=False)
         self.nb.select(self.vehicle_tab)
 
     def stop_scan(self):
-        if self.quick_running or self.scan_running:
+        if self.quick_running:
             self.scan_stop.set()
             self._set_status(self.tr("status.stopping"))
 
     # ================================================================== modules (UDS / KWP)
-    def scan_modules(self):
-        if not self.obd or not self.brand or self.scan_running or self.clear_pending:
-            return
-        self.stop_live()
-        self.scan_running = True
-        self.scan_stop.clear()
-        self._set_connected(True)
-        bus, brand, stop = self.bus, self.brand, self.scan_stop
-
-        def progress(i, total, module):            # worker thread: no Tk here
-            self.ui_queue.put((self._scan_progress, (i, total, module)))
-
-        def ok(results):
-            self.scan_running = False
-            if self.bus is not bus or self.closing:
-                return
-            self.module_results = results
-            self._show_modules()
-            self._set_connected(True)
-            if any(r.status == NOT_SCANNED for r in results):
-                self._set_status(self.tr("status.scan_stopped"))
-            else:
-                self._set_status(self.tr("status.scan_done", total=len(results),
-                                         found=sum(1 for r in results if r.answered)))
-            self.nb.select(self.modules_tab)
-
-        def err(e):
-            self.scan_running = False
-            self._set_connected(self.obd is not None)
-            self._error(e)
-
-        self.worker.submit(lambda: run_module_scan(bus, brand, stop, progress), ok, err)
-
-    def _scan_progress(self, args):
-        i, total, module = args
-        if self.scan_running:
-            self._set_status(self.tr("status.scanning", module=module.name(self.tr.lang),
-                                     n=i + 1, total=total))
-
     def _module_results_or_plan(self) -> list[ModuleResult]:
         """The scan results, or every known module as 'not scanned' yet."""
         if self.module_results is not None:
             return self.module_results
         return [ModuleResult(m, NOT_SCANNED) for m in (self.brand.modules if self.brand else ())]
 
-    def _selected_module_result(self) -> ModuleResult | None:
-        if self.module_results is None or not hasattr(self, "module_tree"):
-            return None
-        sel = self.module_tree.selection()
-        if not sel:
-            return None
-        uid = int(sel[0])
-        return next((r for r in self.module_results if r.module.uid == uid), None)
-
-    def module_code_label(self, uid: int) -> str:
-        module = self.brand.module_by_uid(uid) if self.brand else None
-        return module_display_label(module, self.tr) if module else f"[{uid:X}]"
-
-    def _show_modules(self):
-        self._show_summary()
-        tree = self.module_tree
-        tree.delete(*tree.get_children())
-        results = self._module_results_or_plan()
-        for i, r in enumerate(results):
-            tags = []
-            if not r.module.verified:
-                tags.append("unverified")
-            if r.status in ("no_answer", "not_scanned"):
-                tags.append("silent")
-            elif r.status == "error":
-                tags.append("error")
-            tree.insert("", "end", iid=str(r.module.uid), values=self._row(*module_row(r, self.tr)),
-                        tags=tags)
-        self.modules_summary.set(self.U(module_summary(results, self.tr))
-                                 if self.module_results is not None else "")
-        uid = self.selected_module_uid
-        if uid is not None and tree.exists(str(uid)):
-            tree.selection_set(str(uid))        # triggers _show_module_details
-        else:
-            self._show_all_modules()
-
-    def _show_all_modules(self):
-        self.selected_module_uid = None
-        if self.module_tree.selection():
-            self.module_tree.selection_remove(*self.module_tree.selection())
-        view = self.module_codes_view
-        if self.module_results is None:
-            view.show_message(self.tr("modules.not_scanned_yet"))
-        else:
-            dtcs = module_dtcs(self.module_results)
-            intro = [("title", self.tr("modules.all_codes"))]
-            if not dtcs:
-                view.show_message(self.tr("modules.none_found"), intro)
-            else:
-                view.show_groups(self._module_groups(dtcs), intro)
-        self._set_connected(self.obd is not None)
-
-    def _module_groups(self, dtcs):
-        return group_dtcs(dtcs, self.tr, self.module_code_label, kinds=MODULE_KINDS,
-                          help_prefix=MODULE_HELP, title_prefix="modules.group_title.")
-
-    def _show_module_details(self):
-        result = self._selected_module_result()
-        if result is None:
-            if self.module_results is None and self.module_tree.selection():
-                self.module_tree.selection_remove(*self.module_tree.selection())
-            self._set_connected(self.obd is not None)
-            return
-        self.selected_module_uid = result.module.uid
-        m, tr = result.module, self.tr
-        intro = [("title", module_display_label(m, tr)),
-                 ("text", f"{module_status_text(result, tr)}"
-                          + (f" - {tr(f'modules.protocol.{result.protocol}')}"
-                             if result.protocol else ""))]
-        if result.answered:
-            intro.append(("title", tr("modules.ident_title")))
-            if result.ident:
-                intro += [("text", f"{d.name(tr.lang)}: {value}") for d, value in result.ident]
-            else:
-                intro.append(("muted", tr("modules.no_ident")))
-        intro.append(("muted", tr("modules.source", source=m.source)))
-        if m.notes:
-            intro.append(("muted", m.notes))
-        view = self.module_codes_view
-        if not result.answered:
-            view.show_message(tr("modules.not_found_detail") if result.status == "no_answer"
-                              else tr("modules.not_scanned_yet"), intro)
-        elif not result.dtcs:
-            view.show_message(tr("modules.no_codes"), intro)
-        else:
-            view.show_groups(self._module_groups(result.dtcs), intro)
-        self._set_connected(self.obd is not None)
-
-    def clear_module_codes(self):
-        result = self._selected_module_result()
-        if not self.obd or result is None or not result.answered:
-            return
-        self.clear_codes(confirm=lambda obd: self._confirm_clear_module(obd, result))
-
-    def _confirm_clear_module(self, obd: ObdClient, result: ModuleResult):
-        tr, module = self.tr, result.module
-        body = module_clear_body(module, tr)
-        choice = dialogs.ask(self.root, tr, tr("clear.module_title"), body,
-                             [("clear", tr("clear.confirm")), ("cancel", tr("dialog.cancel"))],
-                             icon="warning", default="cancel", cancel="cancel", width=78)
-        if choice != "clear" or self.obd is not obd:
-            self._finish_clear(tr("status.clear_cancelled"))
-            return
-        self._set_status(tr("status.clearing"))
-        bus, brand = self.bus, self.brand
-
-        def job():
-            outcome = clear_module(bus, result, confirmed=True)
-            return outcome, scan_module(bus, module, brand.data_ids)   # read again
-
-        def ok(res):
-            outcome, fresh = res
-            self._finish_clear()
-            if self.module_results is not None:
-                self.module_results = [fresh if r.module.uid == module.uid else r
-                                       for r in self.module_results]
-            self._show_modules()
-            line = tr("clear.result_line", module=module_display_label(module, tr),
-                      result=clear_result_text(outcome, tr))
-            dialogs.message(self.root, tr, tr("clear.result_title"),
-                            module_clear_result_body(module, outcome, fresh, line, tr))
-        self.worker.submit(job, ok, self._clear_failed)
-
     # ================================================================== live data
+    LIVE_COLUMNS = (("name", 190), ("value", 80), ("unit", 70), ("min", 65), ("max", 65))
+
+    def _fit_live_columns(self, width: int):
+        """Share the table's width among its columns, so on a small window
+        every column stays visible (a Treeview does not shrink them itself)."""
+        total = sum(w for _, w in self.LIVE_COLUMNS)
+        if width <= 40:
+            return
+        room = width - 4
+        for cid, w in self.LIVE_COLUMNS[1:]:
+            self.live_tree.column(cid, width=max(40, w * room // total))
+        rest = room - sum(int(self.live_tree.column(c, "width")) for c, _ in self.LIVE_COLUMNS[1:])
+        self.live_tree.column("name", width=max(80, rest))
+
+    def _live_unit(self) -> int | None:
+        """The OBD2 unit live data reads: the open unit's, else the engine."""
+        if self.live_ecu is not None:
+            return self.live_ecu
+        return self.obd.engine_ecu if self.obd else None
+
+    def _set_live_ecu(self, ecu: int):
+        """Another unit's live data: a new PID list, an empty table and graph."""
+        self.stop_live()
+        self.live_ecu = ecu
+        self.live_pids, self.live_selection, self.live_values = [], None, {}
+        self.live_stats, self.live_time, self.graph_keys = {}, None, [None, None]
+        if self.screen == "main" and hasattr(self, "pid_tree"):
+            self._fill_pid_list()
+            self._prepare_live_table([])
+            self._refresh_graph_choices()
+            self.graph.clear_data()
+            self.live_rate.set(self.T("live.rate_idle"))
+
     def _supported_live_pids(self) -> list[int]:
-        if not self.obd or self.obd.engine_ecu is None:
+        if not self.obd:
             return []
-        sup = self.obd.supported.get(self.obd.engine_ecu, set())
-        return [pid for pid in sorted(sup) if pid in PIDS and PIDS[pid].live]
+        return live_pids_for(self.obd.supported, self._live_unit())
 
     def _fill_pid_list(self):
         self.pid_tree.delete(*self.pid_tree.get_children())
@@ -1833,7 +1728,7 @@ class App:
 
         self.live_stop.clear()
         self.live_running = True
-        obd, stop, ui = self.obd, self.live_stop, self.ui_queue
+        obd, stop, ui, ecu = self.obd, self.live_stop, self.ui_queue, self._live_unit()
         self._set_status(self.tr("status.live_running"))
 
         def loop():
@@ -1842,7 +1737,7 @@ class App:
             empty_since = None
             while not stop.is_set():
                 cycle_start = time.monotonic()
-                vals = obd.read_pids(pids, cancel_event=stop)
+                vals = obd.read_pids(pids, ecu=ecu, cancel_event=stop)
                 if stop.is_set():
                     break
                 if vals:

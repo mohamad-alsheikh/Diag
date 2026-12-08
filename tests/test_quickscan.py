@@ -303,10 +303,10 @@ class QuickScanWindowTests(unittest.TestCase):
         self.assertEqual(app.nb.select(), str(app.vehicle_tab))
         self.assertEqual(app.selected_system, "obd:7E8")
         self.assertEqual(app.autoscan.topology.selected, "obd:7E8")
-        app.enter_btn.invoke()
-        self.assertEqual(app.nb.select(), str(app.vehicle_tab))
+        app.enter_btn.invoke()                   # the unit's page, on Control units
+        self.assertEqual(app.nb.select(), str(app.units_tab))
         self.assertEqual(app.open_unit, "obd:7E8")
-        self.assertEqual(app.menu.active, "auto_scan")
+        self.assertEqual(app.menu.active, "units")
         self.assertIsNotNone(app_mod)
 
     def test_toyota_quick_scan_and_open_a_module(self):

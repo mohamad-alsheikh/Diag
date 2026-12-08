@@ -280,6 +280,69 @@ def unit_status_text(row, tr: Translator) -> str:
     return text
 
 
+def units_count_text(summary, tr: Translator) -> str:
+    """'6 control units - 12 codes' above the Control units tiles."""
+    return tr("unitpage.count", units=len(summary.rows), codes=summary.total())
+
+
+def unit_info_sections(row, result, obd_name: str | None, tr: Translator
+                       ) -> tuple[list[tuple[str, list[tuple[str, str]]]], list[str]]:
+    """ECU information of one control unit, from what was already read (no
+    new request). row: quickscan.SystemRow; result: its ModuleResult or None;
+    obd_name: the ECU name it gave over OBD2 (Mode 09), if any.
+    Returns (sections, notes): sections are (title, [(label, value)]), the
+    notes are muted lines (data source, verified or not)."""
+    dash = "-"
+    protocols = []
+    if result is not None and result.protocol:
+        protocols.append(tr(f"modules.protocol.{result.protocol}"))
+    if row.obd_ecu is not None:
+        protocols.append(tr("unitpage.protocol_obd"))
+    unit = [(tr("unitpage.info_name"), row.name),
+            (tr("unitpage.info_status"), unit_status_text(row, tr)),
+            (tr("unitpage.info_address"), row.address),
+            (tr("unitpage.info_protocol"), " + ".join(protocols) or dash)]
+    sections = [(tr("unitpage.info_unit"), unit)]
+    if row.obd_ecu is not None:
+        sections.append((tr("unitpage.info_obd"), [
+            (tr("unitpage.info_obd_reply"), f"{row.obd_ecu:X}"),
+            (tr("unitpage.info_obd_name"), obd_name or dash)]))
+    notes: list[str] = []
+    if result is not None and result.answered:
+        ident = [(d.name(tr.lang), value) for d, value in result.ident]
+        sections.append((tr("modules.ident_title"), ident))
+        if not ident:
+            notes.append(tr("modules.no_ident"))
+    if result is not None:
+        m = result.module
+        notes.append(tr("unitpage.verified") if m.verified else tr("unitpage.unverified"))
+        notes.append(tr("modules.source", source=m.source))
+        if m.notes:
+            notes.append(m.notes)
+    return sections, notes
+
+
+def live_pids_for(supported: dict, ecu: int | None) -> list[int]:
+    """The live-data PIDs one OBD2 unit said it supports (Mode 01), in order."""
+    if ecu is None:
+        return []
+    return [pid for pid in sorted(supported.get(ecu, ())) if pid in PIDS and PIDS[pid].live]
+
+
+def unit_clear_body(row, module, tr: Translator) -> list[tuple[str, str]]:
+    """Confirmation for "Clear this unit's codes" on the unit page.
+
+    row: the quickscan.SystemRow; module: its brand ModuleDef when the module
+    clear is part of it, else None. The module dialog (with the airbag
+    warning), or the OBD2 dialog, plus a note when the OBD2 clear (Mode 04)
+    is used: it reaches every engine and emission unit at once."""
+    obd = row.obd_ecu is not None and bool(row.obd_count)
+    body = module_clear_body(module, tr) if module is not None else clear_explanation(tr)
+    if obd:
+        body.insert(1, ("warning", tr("unitpage.clear_obd_note")))
+    return body
+
+
 # battery icon in the step 3 header
 BATTERY_OK, BATTERY_LOW, BATTERY_BAD = "ok", "low", "bad"
 BATTERY_COLORS = {BATTERY_OK: "#16a34a", BATTERY_LOW: "#ea580c", BATTERY_BAD: "#dc2626"}
