@@ -155,8 +155,25 @@ click **Connect**, then **Continue**.
   value, unit, min and max. Choose one or two values under the table to draw them
   on the graph (last 60 seconds). The cycle interval is 0.2 s minimum by default;
   if a vehicle rejects a multi-PID reply, the app falls back to single-PID requests.
-* **Report** (menu or bottom button) writes a PDF with date, battery voltage, codes and a live-data
-  snapshot. It asks first whether to include the VIN, since reports may be shared.
+* **Report** (menu or bottom button) writes a PDF diagnostic report, titled with the brand you
+  picked (for example "Toyota Vehicle Diagnostic Report"). In order it shows:
+  vehicle information (make, year, VIN, odometer, license plate), customer
+  information, device information (app, J2534 cable, report ID, repair order
+  number), "Systems scanned" (the same results as the Vehicle tab), the fault
+  codes grouped by system with their status (Active, Stored, Pending, Permanent,
+  History), then technician notes, signature lines and a short disclaimer.
+  Every page has a line with the vehicle, the test time and the report ID, and
+  "Page n of N".
+  * First a small **Report details** window opens. Plate, customer name and
+    phone, technician, repair order number and notes are all optional; an empty
+    field shows as "-". They are kept until you go back to the brand screen.
+  * **Odometer:** if the car reports it (OBD2 PID A6, read only), the field is
+    filled and locked, and the report says "read from vehicle". Many cars do not
+    report it; then you can type it from the dashboard, and the report says
+    "entered by technician".
+  * "Active" means the module said the fault is present right now (UDS modules
+    only). OBD2 codes have no such flag, so they show Stored / Pending / Permanent.
+  * It asks whether to include the VIN, since reports may be shared.
 * **Clear codes…** first checks the battery (warns below 12.0 V or if unknown), then
   explains what will be erased (codes, freeze frame data, readiness monitors) and
   that permanent codes stay until the car confirms the repair.
@@ -239,14 +256,16 @@ diag/
 │  ├─ connect_flow.py         step 2: what it shows, when Continue is allowed
 │  ├─ i18n/                   ar.json, en.json + right-to-left text helpers
 │  ├─ presentation.py         code grouping, value formatting (no window needed)
-│  ├─ report/                 session report: model.py (content), pdf.py (drawing)
+│  ├─ report/                 session report: model.py (content), pdf.py (drawing),
+│  │                          details.py (plate, customer, odometer typed by hand)
 │  ├─ settings.py             remembered choices (language, report folder)
 │  ├─ websearch.py            search text and Google / YouTube link for a code
 │  ├─ sim/vehicle.py          pretend car for testing at the desk
 │  ├─ gui/                    the window: app.py, home.py (brand screen),
 │  │                          connect_page.py (step 2), side_menu.py,
 │  │                          autoscan_page.py and topology_view.py (step 3
-│  │                          Auto scan), widgets.py, dialogs.py
+│  │                          Auto scan), report_form.py (report details
+│  │                          window), widgets.py, dialogs.py
 │  ├─ probe.py                command-line test tool
 │  └─ applog.py               session log files
 ├─ tests/                     automatic tests (use the simulator)

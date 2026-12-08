@@ -47,6 +47,7 @@ from ..quickscan import (BUSY_STATES, COMPLETE, CONNECTED, CONNECTING, DISCONNEC
                          progress_fraction, run_quick_scan, scan_outcome, scan_steps,
                          status_texts)
 from ..report import ReportError, SessionSnapshot, build_report, default_filename, write_pdf
+from ..report.details import ReportDetails
 from ..settings import load_settings, save_settings
 from ..sim import SimulatedCanBus
 from ..vin import year_from_vin
@@ -57,6 +58,7 @@ from .home import BG as HOME_BG
 from .home import BrandHome
 from .connect_page import ConnectPage
 from .side_menu import SideMenu
+from .report_form import ask_details
 from .validation import (battery_voltage_warning, clear_result_text,
                          j2534_discovery_notice, live_data_loss_check_due,
                          parse_poll_interval, report_error_message,
@@ -136,6 +138,8 @@ class App:
         self.connecting = False
         self.report_busy = False
         self.close_timeout_id = None
+        self.report_details = ReportDetails()   # typed before saving; kept for the session
+        self.scan_time: datetime | None = None   # when the last Quick Scan ended
         self.ui_poll_after_id = None
         self.devices = []
         self.device_index = None
@@ -470,6 +474,7 @@ class App:
         self.live_stats, self.live_time, self.graph_keys = {}, None, [None, None]
         self.choice, self.brand, self.manual_vin = None, None, None
         self.selected_system, self.scan_progress = None, None
+        self.report_details, self.scan_time = ReportDetails(), None
         self.screen = "home"
         self._build_ui()
 
@@ -1130,6 +1135,7 @@ class App:
         info = {"protocol": obd.protocol.label}
         for key, fn in (("names", obd.read_ecu_names), ("vin", obd.read_vin),
                         ("supported", obd.read_supported_pids),
+                        ("odometer", obd.read_odometer),
                         ("battery", obd.battery_voltage)):
             try:
                 info[key] = fn()
@@ -1427,6 +1433,7 @@ class App:
 
     def _quick_done(self, result):
         self._set_progress(1.0)
+        self.scan_time = datetime.now()
         if result.info is not None:
             self._show_info(result.info)
         if result.dtcs is not None or result.obd_error_key:
@@ -1798,20 +1805,20 @@ class App:
                 pid_name(pid, self.tr), format_value(v), unit_name(PIDS[pid].unit, self.tr), mn, mx))
 
     # ================================================================== report
-    def _report_pids(self) -> list[int]:
-        if self.live_selection:
-            return list(self.live_selection)
-        sup = set(self._supported_live_pids())
-        return [p for p in COMMON_PIDS if p in sup]
-
     def save_report(self):
+        """Report details form -> VIN question -> file name -> PDF. The report
+        is built from the same scan summary as the Vehicle tab."""
         if self.report_busy:
             return
-        if (not self.info and self.dtcs is None and not self.live_values
-                and self.module_results is None):
+        if not self.info and self.dtcs is None and self.module_results is None:
             dialogs.message(self.root, self.tr, self.tr("report.save_title"),
                             self.tr("report.no_data"))
             return
+        details = ask_details(self.root, self.tr, self.report_details,
+                              self.info.get("odometer"))
+        if details is None:
+            return
+        self.report_details = details
         include_vin = False
         if self.vehicle_vin():
             choice = dialogs.ask(self.root, self.tr, self.tr("report.ask_vin_title"),
@@ -1835,44 +1842,16 @@ class App:
         save_settings(self.settings)
         self.report_busy = True
         self._set_status(self.tr("status.saving_report"))
-
-        obd = self.obd
-        if obd is not None and not self.live_running:
-            pids = self._report_pids()
-
-            def job():
-                values = obd.read_pids(pids) if pids else {}
-                return values, obd.battery_voltage()
-
-            def ok(res):
-                values, batt = res
-                if values:
-                    self.live_values = dict(values)
-                    self.live_time = datetime.now()
-                if batt is not None:
-                    self.info["battery"] = batt
-                self._write_report(path, include_vin)
-
-            def err(e):
-                log.warning("Snapshot for report failed: %s", e)
-                self._write_report(path, include_vin)
-            self.worker.submit(job, ok, err)
-        else:
-            self._write_report(path, include_vin)
+        self._write_report(path, include_vin)
 
     def _snapshot(self) -> SessionSnapshot:
-        labels = {e: self.module_label(e) for e, *_ in self.info.get("ecus", [])}
-        for d in self.dtcs or []:
-            labels.setdefault(d.ecu_id, self.module_label(d.ecu_id))
-        values = {p: self.live_values[p] for p in (self.live_selection or self.live_values)
-                  if p in self.live_values}
         return SessionSnapshot(
-            vin=self.vehicle_vin(), battery=self.info.get("battery"),
-            protocol=self.info.get("protocol"),
+            brand_name=self.choice.name(self.tr.lang) if self.choice else None,
+            vin=self.vehicle_vin(), odometer=self.info.get("odometer"),
+            details=self.report_details,
             interface=self.tr("device.simulator") if self.iface_is_sim else self.iface_label,
-            mil=self.info.get("mil"), module_labels=labels, dtcs=self.dtcs,
-            live=values, live_time=self.live_time,
-            brand=self.brand, modules=self.module_results)
+            protocol=self.info.get("protocol"), summary=self._summary(),
+            dtcs=self.dtcs, modules=self.module_results, test_time=self.scan_time)
 
     def _write_report(self, path: str, include_vin: bool):
         try:
