@@ -19,7 +19,7 @@ from datetime import datetime
 
 from .. import __version__
 from ..i18n import Translator
-from ..presentation import dtc_description
+from ..presentation import dtc_description, ident_engine_text, vehicle_name
 from ..quickscan import ALL_KINDS, SYS_FAULTS, SYS_OK, ScanSummary
 from ..vin import make_for_vin, year_from_vin
 from .details import ODO_TECHNICIAN, ODO_VEHICLE, ReportDetails, format_km, odometer_for_report
@@ -34,6 +34,7 @@ class SessionSnapshot:
     """Everything known about the session at the moment the report is made."""
     brand_name: str | None = None          # brand chosen in step 1; None = Generic OBD2
     vin: str | None = None                 # read from the car, or typed on step 2
+    ident: object | None = None            # vehicle_ident.VehicleIdent for this VIN, or None
     odometer: float | None = None          # read from the car (PID A6), km
     details: ReportDetails = field(default_factory=ReportDetails)
     interface: str | None = None           # J2534 cable name (or the simulator)
@@ -149,6 +150,9 @@ def build_report(snap: SessionSnapshot, tr: Translator, include_vin: bool,
     make = (make_entry.name(tr.lang) if make_entry and not make_entry.shared
             else snap.brand_name or DASH)
     year = year_from_vin(snap.vin)
+    ident = snap.ident if snap.ident is not None and snap.ident.vin == snap.vin else None
+    if ident is not None:
+        year = ident.year or year
     if not snap.vin:
         vin_text = tr("report.vin_unknown")
     elif include_vin:
@@ -164,6 +168,8 @@ def build_report(snap: SessionSnapshot, tr: Translator, include_vin: bool,
         odo_text = DASH
     vehicle = InfoBlock(tr("report.vehicle_info"), [
         (tr("report.make"), make), (tr("report.year"), str(year) if year else DASH),
+        (tr("report.model"), ident.model if ident and ident.model else DASH),
+        (tr("report.engine"), ident_engine_text(ident, tr) or DASH),
         (tr("report.vin"), vin_text), (tr("report.odometer"), odo_text),
         (tr("report.plate"), d.plate or DASH)])
     customer = InfoBlock(tr("report.customer_info"), [
@@ -203,8 +209,8 @@ def build_report(snap: SessionSnapshot, tr: Translator, include_vin: bool,
     else:
         dtc_note = tr("report.no_codes")
 
-    vehicle_text = " ".join(x for x in (make if make != DASH else "",
-                                        str(year) if year else "") if x) or DASH
+    name = vehicle_name(make if make != DASH else None, ident.model if ident else None)
+    vehicle_text = " ".join(x for x in (name, str(year) if year else "") if x) or DASH
     time_text = test_time.strftime("%Y-%m-%d %H:%M")
     return ReportData(
         lang=tr.lang, rtl=tr.rtl,

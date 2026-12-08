@@ -36,7 +36,7 @@ from ..presentation import (battery_no_power, battery_text, clear_explanation,
                             format_value, is_number, live_pids_for, mil_text,
                             module_label, pid_name,
                             quick_erase_body, quick_erase_result_body, unit_clear_body,
-                            unit_name)
+                            unit_name, vehicle_name)
 from ..quickscan import (BUSY_STATES, COMPLETE, CONNECTED, CONNECTING, DISCONNECTED, FAILED,
                          IDENTIFY, IDENTIFYING, MODULES, PARTIAL, SCANNING,
                          ScanSummary, SessionStatus, build_summary,
@@ -47,7 +47,8 @@ from ..netcheck import InternetChecker, is_online
 from ..report.details import ReportDetails
 from ..settings import load_settings, save_settings
 from ..sim import SimulatedCanBus
-from ..vin import year_from_vin
+from ..vehicle_ident import PENDING, identify_offline
+from ..vin import make_for_vin, year_from_vin
 from ..websearch import GOOGLE, YOUTUBE, search_query, search_url, vehicle_for_search
 from . import dialogs
 from .autoscan_page import AutoScanPage
@@ -191,6 +192,12 @@ class App:
         self.connect_page: ConnectPage | None = None
         self.manual_vin: str | None = None
         self.vin_reading = False
+        # What NHTSA knows about the VIN in use (model, engine): looked up on
+        # its own thread each time the VIN changes. ident_state is a
+        # vehicle_ident status, None without a VIN.
+        self.ident_vin: str | None = None
+        self.ident = None
+        self.ident_state: str | None = None
         try:
             self.brand_entries = load_brand_index()
         except BrandDataError as e:
@@ -483,10 +490,54 @@ class App:
         self._queue_fit_footer()      # after the buttons are measured again
 
     def _vehicle_line(self) -> str:
-        """'Toyota 2002': the brand picked on step 1 and the year from the VIN."""
-        year = year_from_vin(self.vehicle_vin())
+        """'Toyota 2002': the brand picked on step 1 and the year from the VIN.
+        When NHTSA knows the car: 'Toyota Camry 2018', make from the VIN."""
+        vin = self.vehicle_vin()
+        year = year_from_vin(vin)
         brand = self._brand_label()
+        ident = self.vehicle_ident()
+        if ident is not None:
+            make = make_for_vin(vin)
+            make = make.name(self.tr.lang) if make and not make.shared else brand
+            brand = vehicle_name(make, ident.model) or brand
+            year = ident.year or year
         return self.tr("autoscan.vehicle", brand=brand, year=year) if year else brand
+
+    def vehicle_ident(self):
+        """The NHTSA result for the VIN in use, or None."""
+        vin = self.vehicle_vin()
+        if self.ident is not None and self.ident.vin == vin:
+            return self.ident
+        return None
+
+    def check_ident(self):
+        """Start the NHTSA lookup when the VIN in use has changed. The lookup
+        reads a file on this computer (no car traffic, no internet), on its
+        own thread; the result comes back through ui_queue."""
+        vin = self.vehicle_vin()
+        if vin == self.ident_vin:
+            return
+        self.ident_vin, self.ident = vin, None
+        self.ident_state = PENDING if vin else None
+        if not vin:
+            return
+
+        def run():
+            result = identify_offline(vin)
+            self.ui_queue.put((self._ident_done, (vin, result)))
+        threading.Thread(target=run, name="vin-ident", daemon=True).start()
+
+    def _ident_done(self, arg):
+        vin, result = arg
+        if vin != self.ident_vin or self.closing:
+            return
+        self.ident_state, self.ident = result.status, result.ident
+        log.info("VIN lookup in the NHTSA database: %s", result.status)
+        if self.screen == "connect" and self.connect_page:
+            self.connect_page.refresh()
+        elif self.screen == "main" and hasattr(self, "info_vars"):
+            self.info_vars["brand"].set(self.U(self._vehicle_line()))
+            self._queue_fit_footer()
 
     def choose_brand(self, entry):
         """A tile was picked. A ready brand opens the full app with its module
@@ -879,7 +930,7 @@ class App:
             return
         # the make comes from the VIN, else from the brand picked on the first
         # screen (none for Generic OBD2)
-        vehicle = vehicle_for_search(self.vehicle_vin(), self.choice)
+        vehicle = vehicle_for_search(self.vehicle_vin(), self.choice, self.vehicle_ident())
         lang = "ar" if self.search_arabic.get() else "en"
         url = search_url(site, search_query(code, vehicle, lang), lang)
         log.info("Web search for %s on %s", code.split("-")[0], site)
@@ -1849,7 +1900,8 @@ class App:
     def _snapshot(self) -> SessionSnapshot:
         return SessionSnapshot(
             brand_name=self.choice.name(self.tr.lang) if self.choice else None,
-            vin=self.vehicle_vin(), odometer=self.info.get("odometer"),
+            vin=self.vehicle_vin(), ident=self.vehicle_ident(),
+            odometer=self.info.get("odometer"),
             details=self.report_details,
             interface=self.tr("device.simulator") if self.iface_is_sim else self.iface_label,
             protocol=self.info.get("protocol"), summary=self._summary(),

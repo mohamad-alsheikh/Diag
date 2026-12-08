@@ -15,6 +15,7 @@ from ..connect_flow import (ERROR, INFO, OK, STEPS, WARN, StepView, ecu_names_te
                             step_view)
 from ..i18n import LANGUAGES
 from ..obd import PROTOCOLS
+from ..presentation import ident_engine_text, ident_source_text
 from ..vin import normalize_vin, vin_error
 from .widgets import MUTED
 
@@ -49,7 +50,7 @@ class ConnectPage:
                                    command=app.continue_without_vin)
 
         # ------------------------------------------------ header: steps, brand, language
-        head = ttk.Frame(root, padding=(16, 12, 16, 4))
+        head = ttk.Frame(root, padding=(16, 8, 16, 2))
         head.pack(side="top", fill="x")
         langs = list(LANGUAGES)
         app.lang_combo = ttk.Combobox(head, state="readonly", width=9, font=FONT,
@@ -83,9 +84,9 @@ class ConnectPage:
         label_anchor = "ne" if rtl else "nw"
 
         # ------------------------------------------------ cable and protocol
-        cable = ttk.Labelframe(body, text=T("connect.cable_section"), padding=10,
+        cable = ttk.Labelframe(body, text=T("connect.cable_section"), padding=(10, 4, 10, 6),
                                labelanchor=label_anchor)
-        cable.pack(fill="x", pady=(0, 8))
+        cable.pack(fill="x", pady=(0, 4))
         row1 = ttk.Frame(cable)
         row1.pack(fill="x")
         ttk.Label(row1, text=T("bar.interface"), font=FONT).pack(side=s)
@@ -117,9 +118,9 @@ class ConnectPage:
                   foreground="#b71c1c").pack(side=s)
 
         # ------------------------------------------------ VIN: from the car or typed
-        vin = ttk.Labelframe(body, text=T("connect.vin_section"), padding=10,
+        vin = ttk.Labelframe(body, text=T("connect.vin_section"), padding=(10, 4, 10, 6),
                              labelanchor=label_anchor)
-        vin.pack(fill="x", pady=(0, 8))
+        vin.pack(fill="x", pady=(0, 4))
         vrow = ttk.Frame(vin)
         vrow.pack(fill="x")
         self.read_vin_btn = ttk.Button(vrow, text=T("connect.read_vin"), command=app.read_vin)
@@ -136,28 +137,33 @@ class ConnectPage:
         self.vin_hint_var = tk.StringVar(value=T("connect.manual_hint"))
         self.vin_hint = ttk.Label(vin, textvariable=self.vin_hint_var, font=FONT,
                                   foreground=MUTED)
-        self.vin_hint.pack(anchor=anchor, pady=(6, 0))
+        self.vin_hint.pack(anchor=anchor, pady=(2, 0))
 
         # ------------------------------------------------ vehicle facts
-        car = ttk.Labelframe(body, text=T("connect.vehicle_section"), padding=10,
+        car = ttk.Labelframe(body, text=T("connect.vehicle_section"), padding=(10, 2, 10, 4),
                              labelanchor=label_anchor)
-        car.pack(fill="x", pady=(0, 8))
+        car.pack(fill="x", pady=(0, 4))
         grid = ttk.Frame(car)
         grid.pack(anchor=anchor)
-        key_col, val_col = (1, 0) if rtl else (0, 1)
+        # two columns of four rows (mirrored in Arabic), so the page stays
+        # short enough for the smallest window
         self.fields = {}
-        for row, key in enumerate(("vin", "make", "year", "ecu", "source")):
-            ttk.Label(grid, text=T(f"connect.f_{key}"), font=FONT_BOLD).grid(
-                row=row, column=key_col, sticky=anchor, padx=10, pady=2)
-            var = tk.StringVar(value="-")
-            font = ("Consolas", 13, "bold") if key == "vin" else FONT
-            ttk.Label(grid, textvariable=var, font=font).grid(
-                row=row, column=val_col, sticky=anchor, padx=10)
-            self.fields[key] = var
+        columns = (("vin", "make", "year", "model"), ("engine", "ecu", "source", "ident"))
+        for c, keys in enumerate(columns):
+            key_col, val_col = (3 - 2 * c, 2 - 2 * c) if rtl else (2 * c, 2 * c + 1)
+            for row, key in enumerate(keys):
+                ttk.Label(grid, text=T(f"connect.f_{key}"), font=FONT_BOLD).grid(
+                    row=row, column=key_col, sticky=anchor, padx=(10, 10), pady=0)
+                var = tk.StringVar(value="-")
+                font = ("Consolas", 13, "bold") if key == "vin" else FONT
+                pad = (10, 30) if c == 0 and not rtl else (30, 10) if c == 0 else 10
+                ttk.Label(grid, textvariable=var, font=font).grid(
+                    row=row, column=val_col, sticky=anchor, padx=pad)
+                self.fields[key] = var
 
         # ------------------------------------------------ the brand check / next step
         self.message = tk.Label(body, font=("Segoe UI", 11, "bold"), anchor=anchor,
-                                justify=justify, padx=12, pady=8)
+                                justify=justify, padx=12, pady=5)
         self.message.pack(fill="x", pady=(4, 0))
 
     # ---------------------------------------------------------------- actions
@@ -180,6 +186,7 @@ class ConnectPage:
         """Fill the page from the App's state; returns what step_view() decided."""
         app = self.app
         connected = app.obd is not None
+        app.check_ident()
         view = step_view(connected, app.info.get("vin"), app.manual_vin, app.choice,
                          vin_read=not app.vin_reading)
         self.view = view
@@ -207,7 +214,17 @@ class ConnectPage:
         self.fields["vin"].set(view.vin or "-")
         self.fields["make"].set(U(view.make_names.get(lang) or view.make) if view.make
                                 else (unknown if view.vin else "-"))
-        self.fields["year"].set(str(view.year) if view.year else (unknown if view.vin else "-"))
+        ident = app.vehicle_ident()
+        if ident is not None and ident.vin != view.vin:
+            ident = None                     # e.g. the car's VIN after Disconnect
+        year = (ident.year if ident else None) or view.year
+        self.fields["year"].set(str(year) if year else (unknown if view.vin else "-"))
+        self.fields["model"].set(U(ident.model) if ident and ident.model
+                                 else (unknown if view.vin else "-"))
+        engine = ident_engine_text(ident, app.tr)
+        self.fields["engine"].set(U(engine) if engine else (unknown if view.vin else "-"))
+        self.fields["ident"].set(U(ident_source_text(app.ident_state if view.vin else None,
+                                                     app.tr)))
         ecu = ecu_names_text(app.info) if connected else None
         self.fields["ecu"].set(U(ecu) if ecu else (T("vehicle.not_reported") if connected
                                                      else "-"))

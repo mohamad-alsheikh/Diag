@@ -24,6 +24,8 @@ from cardiag.report.details import (MAX_ODOMETER_KM, ODO_TECHNICIAN, ODO_VEHICLE
 from cardiag.report.model import DASH, dtc_status
 from cardiag.report.pdf import ReportError, find_fonts, visual_line
 from cardiag.sim import SimulatedCanBus
+from cardiag.presentation import ident_engine_text
+from cardiag.vehicle_ident import SRC_LOCAL, VehicleIdent
 
 SIM_VIN = "JTDBR32E720123456"          # the simulator's made-up VIN
 NOW = datetime(2026, 12, 8, 10, 30)
@@ -209,6 +211,29 @@ class ReportModelTests(unittest.TestCase):
         self.assertEqual(r.running[1], tr("report.running_time", time="2026-12-08 10:30"))
         self.assertEqual(r.running[2], tr("report.running_id", id="CD-20261208-103000"))
         self.assertEqual(r.report_id, "CD-20261208-103000")
+
+    def test_model_and_engine_from_nhtsa(self):
+        for lang in ("en", "ar"):
+            tr = Translator(lang)
+            # without an NHTSA result: dashes
+            info = pairs(build_report(snapshot(lang), tr, True, now=NOW))
+            self.assertEqual(info[tr("report.model")], DASH)
+            self.assertEqual(info[tr("report.engine")], DASH)
+            ident = VehicleIdent(SIM_VIN, SRC_LOCAL, make="TOYOTA", model="Camry", year=2003,
+                                 displacement_l="2.4", cylinders=4, engine_model="2AZ-FE")
+            r = build_report(snapshot(lang, ident=ident), tr, False, now=NOW)
+            info = pairs(r)
+            self.assertEqual(info[tr("report.model")], "Camry")
+            self.assertEqual(info[tr("report.engine")], ident_engine_text(ident, tr))
+            for part in ("2.4L", tr("ident.cylinders", count=4), "2AZ-FE"):
+                self.assertIn(part, info[tr("report.engine")])
+            self.assertEqual(info[tr("report.year")], "2003")      # NHTSA's year wins
+            self.assertEqual(r.running[0], "%s Camry 2003" % info[tr("report.make")])
+        # a result for another VIN is not used
+        other = VehicleIdent("4T1B11HK4JU000123", SRC_LOCAL, model="Camry", year=2018)
+        info = pairs(build_report(snapshot(ident=other), Translator("en"), True, now=NOW))
+        self.assertEqual(info["Model"], DASH)
+        self.assertEqual(info["Year"], "2002")
 
     def test_vin_withheld_unless_asked(self):
         for lang in ("en", "ar"):

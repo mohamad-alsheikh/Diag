@@ -54,6 +54,29 @@ cable. The program finds installed cables by itself (from the Windows registry).
 > **Interface**, check that its driver is installed and that it is a 32-bit
 > J2534 driver.
 
+### c) The NHTSA VIN database (optional)
+With this file, step 2 also shows the car's **model and engine** (for example
+"Camry, 2.5L 4 cyl. A25A-FKS"). It works for cars made for the US and Canada,
+which is most imported cars in Oman. The VIN is looked up on this computer:
+it is not sent anywhere. Without the file, CarDiag works as before and step 2
+says "NHTSA database not installed".
+
+1. Open https://vpic.nhtsa.dot.gov/downloads/ and download the newest
+   **vPICList_lite_<year>_<month>.plain.zip** (about 75 MB).
+2. Unzip it. You get one `.sql` file (about 340 MB).
+3. In the project folder, run (change the path to where you unzipped it):
+
+   ```powershell
+   py -3.12-32 -m cardiag.vpic.convert "$env:USERPROFILE\Downloads\vPICList_lite_2026_11.sql"
+   ```
+
+   It takes under a minute and writes `%APPDATA%\CarDiag\vpic.sqlite`
+   (about 140 MB). You can then delete the zip and the `.sql` file.
+
+NHTSA updates the file every month. Run the same steps again to update. The
+data is a US Government work and is in the public domain. The file is too big
+for git, so it is never part of the project folder.
+
 ## 2. Try it without a car (simulator)
 
 ```powershell
@@ -89,6 +112,11 @@ click **Connect**, then **Continue**.
     numbers, never I, O or Q.
   * The page then shows the VIN, the manufacturer and model year from the VIN,
     and the module (ECU) name if the car reports one.
+  * **Model and engine** come from the NHTSA database on this computer (see
+    1c). "Model info from" says where they came from, or why they are missing
+    (not installed, or the VIN is not in NHTSA's data, for example a car made
+    for the Gulf market). NHTSA's model year is used when it differs from the
+    VIN's year letter.
   * **Wrong brand check:** the first 3 VIN characters (the WMI) tell the maker.
     If the car is of another brand, the page says "This car is not a ... Go
     back and choose the right brand." and you cannot continue. Brands of one
@@ -190,9 +218,11 @@ click **Connect**, then **Continue**.
       checked data for them.
 * **Search a code online:** on a unit's **Fault codes**, click a code, then
   **Search Google** or **Search YouTube**. Your web browser opens with
-  the code and the car's make and model year, for example
-  `P0171 Toyota 2015`. The make and year come from the VIN (the WMI list in
-  `index.json`). Otherwise the brand you picked gives the make. If the make is
+  the code and the car's make, model, year and engine size, for example
+  `P0171 Toyota Camry 2018 2.5L`. The make and year come from the VIN (the
+  WMI list in `index.json`); the model and engine size come from the NHTSA
+  database, when it knows the car. Otherwise the brand you picked gives the
+  make. If the make is
   unknown, the search uses the code and its English title. Tick
   **Search in Arabic** to search in Arabic. The VIN itself is never sent.
 * **Live data** (the menu item opens the engine's page on Live data): pick
@@ -202,7 +232,8 @@ click **Connect**, then **Continue**.
   vehicle rejects a multi-PID reply, the app falls back to single-PID requests.
 * **Report** (menu or bottom button) writes a PDF diagnostic report, titled with the brand you
   picked (for example "Toyota Vehicle Diagnostic Report"). In order it shows:
-  vehicle information (make, year, VIN, odometer, license plate), customer
+  vehicle information (make, year, model, engine, VIN, odometer, license
+  plate; model and engine from the NHTSA database), customer
   information, device information (app, J2534 cable, report ID, repair order
   number), "Systems scanned" (the same control-unit list as Auto scan), the fault
   codes grouped by system with their status (Active, Stored, Pending, Permanent,
@@ -299,6 +330,10 @@ diag/
 │  ├─ netcheck.py             internet icon: a connection test, nothing sent
 │  ├─ vin.py                  typed VIN check, make and year from the VIN,
 │  │                          wrong-brand check
+│  ├─ vpic/                   offline VIN decoding with NHTSA's vPIC data:
+│  │                          convert.py (NHTSA's .sql file -> vpic.sqlite),
+│  │                          decoder.py (NHTSA's own decoding steps, in Python)
+│  ├─ vehicle_ident.py        model, engine and their source for the VIN in use
 │  ├─ connect_flow.py         step 2: what it shows, when Continue is allowed
 │  ├─ i18n/                   ar.json, en.json + right-to-left text helpers
 │  ├─ presentation.py         code grouping, value formatting (no window needed)
@@ -353,6 +388,11 @@ transport under the same layer.
   (only after the user's confirmation). Everything that writes, programs,
   resets, unlocks or controls the car (0x27, 0x2E, 0x31, 0x34, 0x36, 0x11, …)
   is refused before anything is sent.
+* **VIN decoding on this computer.** NHTSA publishes its whole VIN database
+  (vPIC) for download. `cardiag/vpic/convert.py` turns it into one SQLite
+  file, and `decoder.py` follows NHTSA's own decoding code step by step, so
+  the answers are NHTSA's answers. A test compares it with answers recorded
+  once from NHTSA's website for made-up VINs. The VIN is not sent anywhere.
 * **Right-to-left on Windows.** Tk draws text left-to-right unless told otherwise,
   so each Arabic line is wrapped in invisible direction marks, and long texts
   are line-broken by the program (Tk's own wrapping loses the marks). Layouts,

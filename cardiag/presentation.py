@@ -492,3 +492,35 @@ def nice_ticks(lo: float, hi: float, count: int = 5) -> list[float]:
         ticks.append(round(v, 10))
         v += step
     return ticks
+
+
+# ---------------------------------------------------------------- vehicle model (VIN decode)
+def ident_engine_text(ident, tr: Translator) -> str | None:
+    """'2.5L · 4 cyl. · A25A-FKS · Hybrid' from what NHTSA knows, or None.
+    In Arabic the cylinders come first: next to '2.5L' the bidi rules would
+    join '2.5L · 4' into one left-to-right run, away from its word."""
+    if ident is None:
+        return None
+    cylinders = tr("ident.cylinders", count=ident.cylinders) if ident.cylinders else None
+    parts = ([cylinders, ident.displacement_text] if tr.rtl
+             else [ident.displacement_text, cylinders])
+    parts.append(ident.engine_model)
+    if ident.electric:
+        parts.append(tr("ident.electric"))
+    elif ident.hybrid:
+        parts.append(tr("ident.hybrid"))
+    parts = [p for p in parts if p]
+    return " · ".join(parts) or None
+
+
+def ident_source_text(state: str | None, tr: Translator) -> str:
+    """Where the model and engine on step 2 come from (or why they are
+    missing). state is a vehicle_ident status, or None without a VIN."""
+    return tr(f"ident.state_{state}") if state else "-"
+
+
+def vehicle_name(make: str | None, model: str | None) -> str | None:
+    """'Toyota Camry'. The model is left out when the make already says it."""
+    if make and model and model.lower() not in make.lower():
+        return f"{make} {model}"
+    return make or model

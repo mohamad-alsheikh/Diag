@@ -116,9 +116,15 @@ reprogram a module.
    that no Toyota entry is verified.
 4. **Privacy.** `logs/` holds raw traffic, VINs and customer car data: never
    commit it, and don't paste VINs into commits, PRs or issues. The PDF asks
-   before including the VIN; keep that.
+   before including the VIN; keep that. The VIN is decoded on this computer
+   (`cardiag/vpic`) and never leaves it. The planned online NHTSA lookup may
+   send the VIN to NHTSA only, and only when the user turns that setting on.
+   No other service ever gets the VIN, and web searches never contain it.
 5. **No licensed files.** Never commit vendor DLLs, drivers, firmware or OEM data
    files (ODX/PDX/CBF/…). `.gitignore` already blocks them; don't weaken it.
+   NHTSA's vPIC data is public domain but too big for git (GitHub refuses files
+   over 100 MB): the converted `vpic.sqlite` lives in `%APPDATA%\CarDiag`, and
+   `.gitignore` blocks `*.sqlite` and the `vPICList*` downloads.
 
 ## Architecture in one breath
 
@@ -137,6 +143,13 @@ Paths in this section are relative to `cardiag/`.
 - Cables are found from the Windows registry (`j2534/registry.py`), never
   hard-coded.
 - CAN FD is not implemented: `Addressing.frame_len` is where it will plug in.
+- VIN decoding (model, engine) is offline: `vpic/convert.py` turns NHTSA's
+  PostgreSQL dump into `vpic.sqlite`, and `vpic/decoder.py` is a step-by-step
+  port of NHTSA's `spvindecode` (places where we follow what the SQL means
+  rather than a bug in it are marked `PG:`). `vehicle_ident.py` turns the result
+  into what the app shows, with its source. Keep the decoder in step with
+  NHTSA's code; `tests/test_vpic.py` compares it with recorded NHTSA answers
+  when the real file is installed, and with a made-up dump otherwise.
 
 ## GUI and threading
 

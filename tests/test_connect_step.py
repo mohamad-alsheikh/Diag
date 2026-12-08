@@ -13,6 +13,12 @@ from cardiag import connect_flow as cf
 from cardiag import vin as V
 from cardiag.diag import BrandDataError
 from cardiag.sim.vehicle import SIM_VIN
+from cardiag.vehicle_ident import FOUND, NO_DATABASE
+
+try:
+    from tests import vpic_fixture
+except ImportError:                       # run from inside tests/
+    import vpic_fixture
 
 TOYOTA_VIN = "JTDBR32E720123456"     # the simulator's VIN
 LEXUS_VIN = "JTHBK1GG5E2123456"
@@ -296,6 +302,40 @@ class ConnectStepWindowTests(unittest.TestCase):
         self.assertFalse(hasattr(self.app, "connect_page") and self.app.connect_page)
         self.wait(lambda: not self.app.quick_running)
         self.assertIsNotNone(self.app.dtcs)
+
+    def test_model_and_engine_from_the_nhtsa_database(self):
+        # the made-up vPIC file goes where the app looks: the settings folder
+        vpic_fixture.build_db(self.tmp.name)
+        self.choose(None)                                      # Generic OBD2
+        page, app = self.page(), self.app
+        vin = vpic_fixture.with_check_digit("ZZTA1CK40J0000001")
+        page.vin_entry_var.set(vin)
+        page.use_typed_vin()
+        self.wait(lambda: app.ident_state == FOUND)
+        self.root.update()
+        self.assertEqual(page.fields["model"].get(), "Roadster")
+        self.assertEqual(page.fields["year"].get(), "2018")
+        engine = page.fields["engine"].get()
+        for part in ("2.5L", app.tr("ident.cylinders", count=4), "ZZ25", app.tr("ident.hybrid")):
+            self.assertIn(part, engine)
+        self.assertEqual(page.fields["ident"].get(), app.T("ident.state_found"))
+        self.assertIs(app.vehicle_ident(), app.ident)
+        self.assertIn("Roadster", app._vehicle_line())
+
+    def test_without_the_database_step_two_says_so(self):
+        self.choose("toyota")
+        self.connect()
+        page, app = self.page(), self.app
+        self.wait(lambda: app.ident_state == NO_DATABASE)
+        self.root.update()
+        self.assertEqual(page.fields["ident"].get(), app.T("ident.state_no_database"))
+        self.assertEqual(page.fields["model"].get(), app.T("connect.unknown"))
+        self.assertEqual(page.fields["year"].get(), "2002")    # still from the VIN
+        self.assertIsNone(app.vehicle_ident())
+        app.connect_btn.invoke()                                # Disconnect: no VIN
+        self.root.update()
+        for key in ("vin", "model", "engine", "ident"):
+            self.assertEqual(page.fields[key].get(), "-", key)
 
     def test_wrong_brand_cannot_continue(self):
         self.choose("nissan")

@@ -8,6 +8,7 @@ from cardiag import websearch as ws
 from cardiag.diag import load_brand
 from cardiag.obd import dtc as dtc_mod
 from cardiag.sim.vehicle import SIM_VIN
+from cardiag.vehicle_ident import SRC_LOCAL, VehicleIdent
 
 TOYOTA_VIN = "JTDBR32E7F0123456"    # made up: Toyota WMI, F = 2015
 LEXUS_VIN = "JTHBK1GG3E2123456"     # made up: Lexus WMI, E = 2014
@@ -43,6 +44,22 @@ class VinDecodeTests(unittest.TestCase):
         self.assertEqual(ws.vehicle_for_search(None, brand), ws.Vehicle("Toyota"))
         self.assertEqual(ws.vehicle_for_search(None, None), ws.Vehicle())
         self.assertEqual(ws.vehicle_for_search(OTHER_VIN, None), ws.Vehicle())
+
+
+    def test_vehicle_with_nhtsa_model_and_engine(self):
+        camry = "4T1B11HK4JU000123"                          # made up, Camry 2018
+        ident = VehicleIdent(camry, SRC_LOCAL, make="TOYOTA", model="Camry", year=2018,
+                             displacement_l="2.5")
+        car = ws.vehicle_for_search(camry, None, ident)
+        self.assertEqual(car, ws.Vehicle("Toyota", "Camry", 2018, "2.5L"))
+        self.assertEqual(ws.search_query("P0171", car), "P0171 Toyota Camry 2018 2.5L")
+        # the result of another VIN is ignored
+        self.assertEqual(ws.vehicle_for_search(TOYOTA_VIN, None, ident),
+                         ws.Vehicle("Toyota", year=2015))
+        # a make our table does not know comes from NHTSA
+        other = VehicleIdent(OTHER_VIN, SRC_LOCAL, make="LADA", model="Niva", year=2011)
+        self.assertEqual(ws.vehicle_for_search(OTHER_VIN, None, other),
+                         ws.Vehicle("Lada", "Niva", 2011))
 
 
 class QueryTests(unittest.TestCase):
@@ -123,7 +140,7 @@ class NoVinTests(unittest.TestCase):
         self.assertEqual(ws.search_query("P0171", car), "P0171")
 
     def test_vehicle_has_no_vin_field(self):
-        self.assertEqual(set(ws.Vehicle.__dataclass_fields__), {"make", "model", "year"})
+        self.assertEqual(set(ws.Vehicle.__dataclass_fields__), {"make", "model", "year", "engine"})
 
 
 if __name__ == "__main__":
