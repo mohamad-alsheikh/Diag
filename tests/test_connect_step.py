@@ -257,6 +257,22 @@ class ConnectStepWindowTests(unittest.TestCase):
         self.assertEqual(self.app.dev_combo.get(), self.app.T("device.simulator"))
         self.assertEqual(page.view.message_key, "connect.need_connection")
 
+    def test_disconnect_turns_the_button_back_to_connect(self):
+        self.choose("toyota")
+        app = self.app
+        self.connect()
+        self.assertEqual(app.connect_btn.cget("text"), app.T("bar.disconnect"))
+        self.assertEqual(str(app.dev_combo["state"]), "disabled")
+        app.connect_btn.invoke()                               # Disconnect
+        self.root.update()
+        self.assertIsNone(app.obd)
+        self.assertEqual(app.connect_btn.cget("text"), app.T("bar.connect"))
+        self.assertEqual(str(app.connect_btn["state"]), "normal")
+        self.assertEqual(str(app.dev_combo["state"]), "readonly")
+        self.assertEqual(str(self.page().continue_btn["state"]), "disabled")
+        self.connect()                                         # and it connects again
+        self.assertEqual(app.connect_btn.cget("text"), app.T("bar.disconnect"))
+
     def test_connect_identify_and_continue(self):
         self.choose("toyota")
         self.connect()

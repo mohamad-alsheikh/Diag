@@ -1328,6 +1328,8 @@ class App:
         self.batt_var.set(self.T("bar.battery", value="--"))
         self.batt_note_var.set("")
         self._refresh_header()
+        # step 2: the button says Connect again, the cable and protocol can be changed
+        self._set_connected(False)
 
         def job():
             if bus:
