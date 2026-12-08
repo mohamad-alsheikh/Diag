@@ -80,6 +80,20 @@ def scan_steps(brand) -> tuple[str, ...]:
     return (IDENTIFY, OBD_CODES, MODULES) if brand is not None else (IDENTIFY, OBD_CODES)
 
 
+def progress_fraction(step: str, n: int, total: int, steps: tuple[str, ...]) -> float:
+    """How far the scan is (0..1) when 'step' starts, for the progress bar.
+    For the module step, n is the module about to be read (1..total)."""
+    if MODULES not in steps:
+        return {IDENTIFY: 0.0, OBD_CODES: 0.5}.get(step, 1.0)
+    if step == IDENTIFY:
+        return 0.0
+    if step == OBD_CODES:
+        return 0.1
+    if step == MODULES and total:
+        return 0.2 + 0.8 * max(0, n - 1) / total
+    return 1.0
+
+
 def run_quick_scan(obd: ObdClient, bus, brand, identify: Callable[[ObdClient], dict],
                    cancel: Event | None = None,
                    progress: Callable[[str, object, int, int], None] | None = None

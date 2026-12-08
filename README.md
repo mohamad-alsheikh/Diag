@@ -99,6 +99,12 @@ click **Connect**, then **Continue**.
     WMI lists are in `index.json`; they are not yet checked on real cars.
   * No VIN at all? **Continue without VIN** goes on after a warning.
   * **Continue** opens step 3. The connection stays open.
+* **Step 3 layout:** a menu on the side (on the right in Arabic) with
+  **Auto scan**, **Control units**, **Live data** and **Report** (and the
+  **Session log** at the bottom). There is no service, coding or programming
+  entry: CarDiag only reads. At the bottom: the VIN, brand and year, and the
+  buttons **Report**, **Quick Erase**, **Fault Scan** (scan again), **Enter
+  System** and **Back (Esc)**.
 * **Back** (or **Esc**): step 3 goes back to step 2 and stays connected. If
   Quick Scan is running, it stops first and keeps the results already collected.
   Step 2 goes back to the brands and disconnects first.
@@ -107,14 +113,25 @@ click **Connect**, then **Continue**.
   Toyota, every module in the brand file. **Stop** ends it after the current
   step. It only reads: it sends no new kinds of requests. In generic OBD2 mode
   it never asks the modules.
-  * The bar above the tabs shows the state (not connected, connecting,
+  * The bar at the top shows the state (not connected, connecting,
     connected, identifying, scanning, complete, partial, failed), what is
     happening, and what to do next.
-  * The **Vehicle** tab shows the vehicle info, then **Systems scanned**: every
-    system the scan asked, with its result: no codes (green), codes found (red,
-    with the count), no answer (grey), could not read (orange) or not scanned.
-    "No answer" does not mean the car has no such system. Click a system to
-    open its codes or module details; this does not scan again.
+  * **Auto scan** has two views of every system the scan asked. **Topology**
+    draws each system as a box under an "OBD" box: green = no codes, red =
+    codes (with the count in a bubble), grey = no answer, orange = could not
+    read, blue = not scanned. **List** shows the same as a table. The total
+    number of codes and the scan progress are at the top right.
+    "No answer" does not mean the car has no such system.
+  * The lines in Topology only show that each system is reached through the
+    OBD connector. They are not the car's real buses (CAN, K-CAN, ...): that
+    needs per-model data we have not checked yet.
+  * Click a system to select it. Double-click it, or press **Enter System**,
+    to see its codes or module details. This does not scan again.
+  * **Quick Erase** clears the codes in every system that has codes, in one
+    go: the battery check, one confirmation that lists the systems (with the
+    airbag warning when the airbag module is one of them), then the same
+    clear requests as the single clears. Then it reads the codes again and
+    shows what is left. Systems whose codes could not be read are not touched.
   * If the car stops answering, the scan stops, the cable is released, and
     the systems not reached are shown as "not scanned".
 * **Language:** Arabic by default. Switch with the box at the top (العربية /
@@ -138,7 +155,7 @@ click **Connect**, then **Continue**.
   value, unit, min and max. Choose one or two values under the table to draw them
   on the graph (last 60 seconds). The cycle interval is 0.2 s minimum by default;
   if a vehicle rejects a multi-PID reply, the app falls back to single-PID requests.
-* **Save report…** writes a PDF with date, battery voltage, codes and a live-data
+* **Report** (menu or bottom button) writes a PDF with date, battery voltage, codes and a live-data
   snapshot. It asks first whether to include the VIN, since reports may be shared.
 * **Clear codes…** first checks the battery (warns below 12.0 V or if unknown), then
   explains what will be erased (codes, freeze frame data, readiness monitors) and
@@ -214,7 +231,9 @@ diag/
 │  │                          with WMI codes and brand families)
 │  ├─ brand_index.py          brand list, search filter and tile layout
 │  ├─ quickscan.py            Quick Scan: session states, the scan, the
-│  │                          "systems scanned" summary
+│  │                          "systems scanned" summary, scan progress
+│  ├─ topology.py             where each system box goes in the Topology view
+│  ├─ erase.py                Quick Erase: which systems, the clears, re-read
 │  ├─ vin.py                  typed VIN check, make and year from the VIN,
 │  │                          wrong-brand check
 │  ├─ connect_flow.py         step 2: what it shows, when Continue is allowed
@@ -225,7 +244,9 @@ diag/
 │  ├─ websearch.py            search text and Google / YouTube link for a code
 │  ├─ sim/vehicle.py          pretend car for testing at the desk
 │  ├─ gui/                    the window: app.py, home.py (brand screen),
-│  │                          connect_page.py (step 2), widgets.py, dialogs.py
+│  │                          connect_page.py (step 2), side_menu.py,
+│  │                          autoscan_page.py and topology_view.py (step 3
+│  │                          Auto scan), widgets.py, dialogs.py
 │  ├─ probe.py                command-line test tool
 │  └─ applog.py               session log files
 ├─ tests/                     automatic tests (use the simulator)

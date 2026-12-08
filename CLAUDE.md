@@ -88,15 +88,20 @@ reprogram a module.
      through `check()`. The client sends only fixed, read-only modes (01, 03, 07,
      09, 0A) plus Mode 04 (clear) in `clear_dtcs()`. Don't add other modes or
      free-form requests there.
-2. **Clearing codes always needs confirmation.** Both clear paths start in
+2. **Clearing codes always needs confirmation.** All clear paths start in
    `gui/app.py` `clear_codes()`: first the battery check (warn below 12.0 V or
    when the voltage is unknown), then a confirmation dialog.
    - OBD2 clear: `ObdClient.clear_dtcs()` (Mode 04) is called only after that
      dialog. It has no `check()` guard of its own, so never call it from
-     anywhere else.
+     anywhere else. The one other caller is Quick Erase (below).
    - Module clear: `allow_clear=True` is passed to `check()` only after the
      user confirms the module dialog (`module_clear_body`). Keep the extra
      airbag/SRS warning and explanations.
+   - Quick Erase (step 3): `cardiag/erase.py` `run_quick_erase()` clears every
+     system that has codes, using only the two clears above. `gui/app.py`
+     `quick_erase()` calls it through `clear_codes()`, after one confirmation
+     (`quick_erase_body`, with the airbag warning when the airbag module is
+     included) and only with `confirmed=True`; it refuses otherwise.
    Any new clear path needs the same battery check, dialog and explanations.
 3. **`verified` means "confirmed on a real car with this program".** In
    `cardiag/data/brands/*.json` every module and data identifier needs `source`

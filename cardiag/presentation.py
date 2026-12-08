@@ -272,6 +272,66 @@ def clear_explanation(tr: Translator) -> list[tuple[str, str]]:
     ]
 
 
+
+# ---------------------------------------------------------------- Quick Erase
+def quick_erase_body(plan, tr: Translator) -> list[tuple[str, str]]:
+    """The one confirmation for Quick Erase (erase.ErasePlan): the systems that
+    will be cleared, the airbag warning when the airbag module is one of them,
+    and what is erased / what stays (as in the single clear dialogs)."""
+    body = [("intro", tr("erase.intro", count=plan.system_count))]
+    for name in plan.obd_systems:
+        body.append(("item", tr("erase.item", system=name, count=plan.counts.get(name, 0))))
+    for r in plan.modules:
+        name = r.module.name(tr.lang)
+        body.append(("item", tr("erase.item", system=name, count=plan.counts.get(name, 0))))
+    if plan.includes_airbag:
+        body.append(("warning", tr("clear.airbag_warning")))
+    body += [("heading", tr("clear.erased_title")), ("item", tr("erase.erased"))]
+    if plan.obd:
+        body.append(("item", tr("clear.erased_readiness")))
+    body += [("item", tr("clear.module_lights")), ("heading", tr("clear.stays_title")),
+             ("item", tr("erase.others"))]
+    if plan.obd:
+        body.append(("item", tr("clear.stays_permanent")))
+    body.append(("warning", tr("clear.conditions")))
+    return body
+
+
+def quick_erase_result_body(result, after, tr: Translator, obd_label, outcome_text
+                            ) -> list[tuple[str, str]]:
+    """What Quick Erase did, then what is left after reading the codes again.
+
+    result: erase.EraseResult; after: the ScanSummary built from the new reads;
+    obd_label(ecu_id) and outcome_text('OK' / 'NRC:XX' / ...) come from the
+    window, which knows the module names and the reply texts."""
+    from .quickscan import SYS_ERROR, SYS_FAULTS     # quickscan imports this module
+    body = [("heading", tr("erase.result_title"))]
+    if result.obd_outcome is not None:
+        if not result.obd_outcome:
+            body.append(("normal", tr("clear.none_confirmed")))
+        for ecu, outcome in result.obd_outcome.items():
+            body.append(("normal", tr("clear.result_line", module=obd_label(ecu),
+                                      result=outcome_text(outcome))))
+    elif result.obd_error_key:
+        body.append(("warning", tr("erase.obd_failed")))
+    for before, outcome, fresh in result.modules:
+        text = tr("errors.unexpected") if outcome == "ERROR" else outcome_text(outcome)
+        line = tr("clear.result_line", module=module_display_label(before.module, tr),
+                  result=text)
+        body += module_clear_result_body(before.module, outcome, fresh, line, tr)
+    body.append(("heading", tr("erase.left_title")))
+    left = [r for r in after.rows if r.result == SYS_FAULTS]
+    for r in left:
+        body.append(("item", tr("erase.item", system=r.name, count=r.count)))
+    unread = [r for r in after.rows if r.result == SYS_ERROR]
+    for r in unread:
+        body.append(("item", tr("erase.left_unknown", system=r.name)))
+    if not left and not unread:
+        body.append(("normal", tr("erase.none_left")))
+    elif left:
+        body.append(("normal", tr("erase.left_help")))
+    return body
+
 # ---------------------------------------------------------------- graph
 class SeriesBuffer:
     """Recent (time, value) samples of one live value, for the graph."""

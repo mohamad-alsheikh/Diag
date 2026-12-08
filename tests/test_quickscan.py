@@ -290,10 +290,15 @@ class QuickScanWindowTests(unittest.TestCase):
         self.assertEqual(self.rows(), ["obd:7E8", "obd:7E9"])
         self.assertFalse(app.systems_tree.exists("section:modules"))
         self.assertIsNone(app.module_results)
-        # clicking a system opens its codes, without a new scan
+        # a click selects a system; Enter System opens its codes, without a new scan
         app.systems_tree.selection_set("obd:7E8")
         self.root.update()
+        self.assertEqual(app.nb.select(), str(app.vehicle_tab))
+        self.assertEqual(app.selected_system, "obd:7E8")
+        self.assertEqual(app.autoscan.topology.selected, "obd:7E8")
+        app.enter_btn.invoke()
         self.assertEqual(app.nb.select(), str(app.codes_tab))
+        self.assertEqual(app.menu.active, "units")
         self.assertIsNotNone(app_mod)
 
     def test_toyota_quick_scan_and_open_a_module(self):
@@ -307,10 +312,11 @@ class QuickScanWindowTests(unittest.TestCase):
                    side_effect=AssertionError("no rescan on click")):
             app.systems_tree.selection_set(f"modules:{abs_uid:X}")
             self.root.update()
+            app.enter_system()
         self.assertEqual(app.nb.select(), str(app.modules_tab))
         self.assertEqual(app.module_tree.selection(), (str(abs_uid),))
         summary = app._summary()
-        self.assertIn(str(summary.total()), app.summary_totals.get())
+        self.assertIn(str(summary.total()), app.autoscan.total_var.get())
 
     def test_stop_button(self):
         self.start("toyota")

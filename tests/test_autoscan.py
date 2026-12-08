@@ -1,0 +1,399 @@
+"""Step 3 "Auto scan": the topology layout, the scan progress, Quick Erase
+(plan, confirmation text, the erase itself on the simulator) and the window
+(side menu, Topology / List selection, Enter System, Quick Erase, ESC, Arabic)."""
+
+import os
+import tempfile
+import time
+import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from cardiag import quickscan as qs
+from cardiag import topology as topo
+from cardiag.brand_index import find_brand
+from cardiag.diag import BlockedServiceError, load_brand
+from cardiag.erase import apply_result, plan_quick_erase, run_quick_erase
+from cardiag.i18n import Translator
+from cardiag.obd import ObdClient
+from cardiag.presentation import quick_erase_body, quick_erase_result_body
+from cardiag.sim import SimulatedCanBus
+
+
+def identify(obd):
+    from cardiag.gui.app import App
+    return App._collect_info(obd)
+
+
+def row(section, target, result, count=None, name=None):
+    return qs.SystemRow(section, target, name or f"System {target:X}", f"{target:X}", result,
+                        count, answered=result in (qs.SYS_OK, qs.SYS_FAULTS))
+
+
+def summary_of(n_obd=2, n_modules=7):
+    results = [qs.SYS_OK, qs.SYS_FAULTS, qs.SYS_NO_ANSWER, qs.SYS_ERROR, qs.SYS_NOT_SCANNED]
+    rows = [row("obd", 0x7E8 + i, qs.SYS_FAULTS if i == 0 else qs.SYS_OK, 2 if i == 0 else 0)
+            for i in range(n_obd)]
+    rows += [row("modules", 0x700 + i, results[i % 5], 3 if results[i % 5] == qs.SYS_FAULTS
+                 else 0 if results[i % 5] == qs.SYS_OK else None) for i in range(n_modules)]
+    return qs.ScanSummary(rows)
+
+
+class TopologyLayoutTests(unittest.TestCase):
+    def test_every_system_gets_a_box_inside_the_width(self):
+        summary = summary_of()
+        for width in (300, 700, 1200):
+            lay = topo.layout(summary, width, titles={"obd": "OBD2", "modules": "Toyota"})
+            self.assertEqual([n.key for n in lay.nodes], [r.key for r in summary.rows])
+            for n in lay.nodes:
+                self.assertGreaterEqual(n.x, 0)
+                self.assertLessEqual(n.x + n.w, lay.width)
+                self.assertGreater(n.y, lay.root.y + lay.root.h)
+                self.assertLessEqual(n.y + n.h, lay.height)
+            boxes = [(n.x, n.y, n.x + n.w, n.y + n.h) for n in lay.nodes]
+            for i, a in enumerate(boxes):
+                for b in boxes[i + 1:]:
+                    overlap = a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+                    self.assertFalse(overlap, (width, a, b))
+            self.assertEqual([g.title for g in lay.groups], ["OBD2", "Toyota"])
+
+    def test_groups_come_in_order(self):
+        lay = topo.layout(summary_of(), 700)
+        obd = [n for n in lay.nodes if n.section == "obd"]
+        mods = [n for n in lay.nodes if n.section == "modules"]
+        self.assertLess(max(n.y for n in obd), min(n.y for n in mods))
+
+    def test_arabic_is_mirrored(self):
+        summary = summary_of()
+        ltr = topo.layout(summary, 800)
+        rtl = topo.layout(summary, 800, rtl=True)
+        for a, b in zip(ltr.nodes, rtl.nodes):
+            self.assertEqual(b.x, 800 - a.x - a.w)
+            self.assertEqual(a.y, b.y)
+        first_row = [n for n in rtl.nodes if n.y == rtl.nodes[0].y]
+        self.assertEqual(first_row[0].x, max(n.x for n in first_row))   # first on the right
+
+    def test_colours_and_badges(self):
+        lay = topo.layout(summary_of(), 900)
+        for n in lay.nodes:
+            self.assertEqual(n.colors, topo.COLORS[n.result])
+            if n.result == qs.SYS_FAULTS:
+                self.assertEqual(n.badge, str(n.count))
+            else:
+                self.assertIsNone(n.badge)
+        self.assertEqual(topo.COLORS[qs.SYS_OK][0], "#16a34a")          # green
+        self.assertEqual(topo.COLORS[qs.SYS_FAULTS][0], "#dc2626")      # red
+        self.assertEqual(topo.COLORS[qs.SYS_NOT_SCANNED][0], "#2563eb")  # blue
+        self.assertEqual(topo.COLORS[qs.SYS_ERROR][0], "#ea580c")       # orange
+        self.assertEqual(set(topo.LEGEND), set(topo.COLORS))
+
+    def test_every_box_is_linked_to_the_obd_box(self):
+        lay = topo.layout(summary_of(), 700)
+        trunk = lay.links[0].points
+        self.assertEqual(trunk[0], (lay.root.x + lay.root.w // 2, lay.root.y + lay.root.h))
+        for n in lay.nodes:
+            self.assertTrue(any(link.points[-1] == (n.x + n.w // 2, n.y) for link in lay.links),
+                            n.key)
+        self.assertTrue(all(link.bus is None for link in lay.links))      # no bus data yet
+        self.assertTrue(all(n.bus is None for n in lay.nodes))
+
+    def test_ready_for_bus_data(self):
+        summary = summary_of()
+        lay = topo.layout(summary, 700, group_by=lambda n: "CAN-A" if n.section == "obd"
+                          else "CAN-B")
+        self.assertEqual({n.bus for n in lay.nodes}, {"CAN-A", "CAN-B"})
+        self.assertTrue({link.bus for link in lay.links[1:]} <= {"CAN-A", "CAN-B"})
+
+    def test_hit_and_labels(self):
+        lay = topo.layout(summary_of(), 700)
+        n = lay.nodes[3]
+        self.assertIs(lay.hit(n.x + 5, n.y + 5), n)
+        self.assertIsNone(lay.hit(1, 1))
+        self.assertEqual(topo.wrap_label("ABS / VSC (skid control)"), ["ABS / VSC (skid",
+                                                                     "control)"])
+        long = topo.wrap_label("Instrument cluster combination meter with extra words")
+        self.assertEqual(len(long), 2)
+        self.assertTrue(long[-1].endswith("…"))
+
+    def test_empty_summary(self):
+        lay = topo.layout(qs.ScanSummary(), 600)
+        self.assertEqual(lay.nodes, [])
+        self.assertEqual(lay.links, [])
+
+
+class ProgressTests(unittest.TestCase):
+    def test_toyota_steps(self):
+        steps = qs.scan_steps(object())
+        values = [qs.progress_fraction(qs.IDENTIFY, 0, 0, steps),
+                  qs.progress_fraction(qs.OBD_CODES, 0, 0, steps)]
+        values += [qs.progress_fraction(qs.MODULES, n, 6, steps) for n in range(1, 7)]
+        self.assertEqual(values, sorted(values))
+        self.assertEqual(values[0], 0.0)
+        self.assertLess(values[-1], 1.0)
+
+    def test_generic_steps(self):
+        steps = qs.scan_steps(None)
+        self.assertEqual(qs.progress_fraction(qs.IDENTIFY, 0, 0, steps), 0.0)
+        self.assertEqual(qs.progress_fraction(qs.OBD_CODES, 0, 0, steps), 0.5)
+
+
+class QuickEraseTests(unittest.TestCase):
+    def setUp(self):
+        self.bus = SimulatedCanBus()
+        self.obd = ObdClient(self.bus)
+        self.obd.connect()
+        self.toyota = load_brand("toyota")
+        self.tr = Translator("en")
+        self.result = qs.run_quick_scan(self.obd, self.bus, self.toyota, identify)
+        self.summary = self.make_summary(self.result.dtcs, self.result.modules)
+
+    def tearDown(self):
+        self.bus.shutdown()
+
+    def make_summary(self, dtcs, modules, tr=None):
+        return qs.build_summary(self.result.info, dtcs, None, modules, self.toyota,
+                                tr or self.tr)
+
+    def test_plan_takes_every_system_with_codes(self):
+        plan = plan_quick_erase(self.summary, self.result.modules)
+        with_codes = [r for r in self.summary.rows if r.result == qs.SYS_FAULTS]
+        self.assertEqual(plan.system_count, len(with_codes))
+        self.assertTrue(plan.obd)
+        self.assertTrue(plan.includes_airbag)
+        self.assertEqual(sum(plan.counts.values()), self.summary.total())
+        silent = {r.target for r in self.summary.rows if r.result == qs.SYS_NO_ANSWER}
+        self.assertFalse(silent & {r.module.uid for r in plan.modules})
+
+    def test_nothing_to_erase(self):
+        clean = qs.ScanSummary([row("obd", 0x7E8, qs.SYS_OK, 0),
+                                row("modules", 0x7B0, qs.SYS_ERROR)])
+        self.assertTrue(plan_quick_erase(clean, []).empty)
+
+    def test_confirmation_text(self):
+        for lang in ("en", "ar"):
+            tr = Translator(lang)
+            plan = plan_quick_erase(self.make_summary(self.result.dtcs, self.result.modules, tr),
+                                    self.result.modules)
+            body = quick_erase_body(plan, tr)
+            texts = [t for _, t in body]
+            self.assertIn(("warning", tr("clear.airbag_warning")), body)
+            self.assertIn(tr("clear.erased_readiness"), texts)       # OBD2 is included
+            self.assertIn(tr("clear.stays_permanent"), texts)
+            self.assertEqual(texts[0], tr("erase.intro", count=plan.system_count))
+            airbag = next(r.module for r in plan.modules if r.module.role == "airbag")
+            self.assertIn(tr("erase.item", system=airbag.name(lang),
+                             count=plan.counts[airbag.name(lang)]), texts)
+        no_airbag = plan_quick_erase(self.summary, self.result.modules)
+        no_airbag.modules = [r for r in no_airbag.modules if r.module.role != "airbag"]
+        self.assertNotIn(("warning", self.tr("clear.airbag_warning")),
+                         quick_erase_body(no_airbag, self.tr))
+
+    def test_needs_confirmation(self):
+        plan = plan_quick_erase(self.summary, self.result.modules)
+        with patch.object(self.obd, "clear_dtcs") as clear:
+            with self.assertRaises(BlockedServiceError):
+                run_quick_erase(self.obd, self.bus, self.toyota, plan, confirmed=False)
+        clear.assert_not_called()
+
+    def test_erase_on_the_simulator(self):
+        before = self.summary.total()
+        plan = plan_quick_erase(self.summary, self.result.modules)
+        res = run_quick_erase(self.obd, self.bus, self.toyota, plan, confirmed=True)
+        self.assertTrue(res.obd_outcome)
+        self.assertTrue(all(v == "OK" for v in res.obd_outcome.values()))
+        self.assertEqual(len(res.modules), len(plan.modules))
+        self.assertTrue(all(outcome == "OK" for _, outcome, _ in res.modules))
+        modules = apply_result(self.result.modules, res)
+        after = self.make_summary(res.dtcs, modules)
+        self.assertLess(after.total(), before)
+        # permanent OBD2 codes stay until the car confirms the repair
+        self.assertTrue(any(d.kind == "Permanent" for d in res.dtcs))
+        body = quick_erase_result_body(res, after, self.tr, lambda e: f"ECU {e:X}",
+                                       lambda o: o)
+        texts = [t for _, t in body]
+        self.assertIn(self.tr("erase.left_title"), texts)
+        left = [r for r in after.rows if r.result == qs.SYS_FAULTS]
+        for r in left:
+            self.assertIn(self.tr("erase.item", system=r.name, count=r.count), texts)
+        self.assertIn(self.tr("erase.left_help"), texts)
+
+    def test_module_not_answering_the_erase(self):
+        plan = plan_quick_erase(self.summary, self.result.modules)
+        plan.obd_systems = []
+        airbag = next(r for r in plan.modules if r.module.role == "airbag")
+        with patch("cardiag.erase.clear_module", return_value="NO_ANSWER"):
+            res = run_quick_erase(self.obd, self.bus, self.toyota, plan, confirmed=True)
+        self.assertIsNone(res.obd_outcome)
+        body = quick_erase_result_body(res, self.summary, self.tr, str, lambda o: o)
+        self.assertIn(("warning", self.tr("clear.airbag_no_answer")), body)
+        self.assertTrue(any(before is airbag for before, _, _ in res.modules))
+
+
+class AutoScanWindowTests(unittest.TestCase):
+    """The real step 3 window (hidden), on the simulator."""
+
+    def setUp(self):
+        import tkinter as tk
+        try:
+            self.root = tk.Tk()
+        except tk.TclError as e:
+            self.skipTest(f"no display: {e}")
+        self.root.withdraw()
+        self.tmp = tempfile.TemporaryDirectory()
+        self.env = patch.dict(os.environ, {"CARDIAG_SETTINGS_DIR": self.tmp.name})
+        self.env.start()
+
+    def tearDown(self):
+        if hasattr(self, "app"):
+            self.app.on_close()
+        for _ in range(100):
+            try:
+                self.root.update()
+            except Exception:
+                break
+            time.sleep(0.02)
+        self.env.stop()
+        self.tmp.cleanup()
+
+    def wait(self, cond, timeout=30):
+        end = time.monotonic() + timeout
+        while not cond():
+            if time.monotonic() > end:
+                self.fail("timed out")
+            self.root.update()
+            time.sleep(0.02)
+
+    def open(self, brand_key="toyota", lang="en"):
+        from cardiag.gui import app as app_mod
+        self.mod = app_mod
+        with patch.object(app_mod, "list_devices", return_value=[]):
+            self.app = app = app_mod.App(self.root, {"language": lang})
+        app.choose_brand(find_brand(app.brand_entries, brand_key) if brand_key else None)
+        app.connect()
+        self.wait(lambda: app.session.state == qs.CONNECTED)
+        app.continue_to_main()                              # starts the scan by itself
+        self.wait(lambda: not app.quick_running and not app.session.busy)
+        self.root.update()
+        return app
+
+    def click(self, key, double=False):
+        view = self.app.autoscan.topology
+        n = view.layout.node(key)
+        event = SimpleNamespace(x=n.x + n.w // 2, y=n.y + n.h // 2)
+        (view._double if double else view._click)(event)
+
+    def test_menu_and_pages(self):
+        app = self.open()
+        self.assertEqual(app.menu.keys(), ["auto_scan", "units", "live", "report", "log"])
+        self.assertEqual(app.menu.active, "auto_scan")
+        for key, page in (("units", app.modules_tab), ("live", app.live_tab),
+                          ("log", app.log_tab), ("auto_scan", app.vehicle_tab)):
+            app.menu.invoke(key)
+            self.root.update()
+            self.assertEqual(app.nb.select(), str(page))
+            self.assertEqual(app.menu.active, key)
+        with patch.object(app, "save_report") as save:
+            app.menu.commands["report"]()
+        save.assert_called_once()
+        self.assertEqual(app.menu.active, "auto_scan")       # an action, not a page
+
+    def test_generic_mode_control_units_are_the_obd_codes(self):
+        app = self.open("lexus")
+        app.show_page("units")
+        self.assertEqual(app.nb.select(), str(app.codes_tab))
+        self.assertNotIn(str(app.modules_tab), app.nb.tabs())
+
+    def test_topology_and_list(self):
+        app = self.open()
+        page = app.autoscan
+        summary = app._summary()
+        self.assertEqual(page.total_var.get(), app.T("autoscan.dtcs", count=summary.total()))
+        self.assertEqual(float(page.progress["value"]), 1.0)
+        self.assertEqual(page.percent.get(), "100%")
+        lay = page.topology.layout
+        self.assertEqual([n.key for n in lay.nodes], [r.key for r in summary.rows])
+        cluster = next(r for r in summary.rows if r.result == qs.SYS_NO_ANSWER)
+        self.assertEqual(lay.node(cluster.key).colors, topo.COLORS[qs.SYS_NO_ANSWER])
+        self.assertEqual(str(app.enter_btn["state"]), "disabled")
+        # a click selects in both views, without opening
+        abs_row = next(r for r in summary.rows if r.name.startswith("ABS"))
+        self.click(abs_row.key)
+        self.assertEqual(app.selected_system, abs_row.key)
+        self.assertEqual(page.tree.selection(), (abs_row.key,))
+        self.assertEqual(app.nb.select(), str(app.vehicle_tab))
+        self.assertEqual(str(app.enter_btn["state"]), "normal")
+        # the List view follows, and a list click moves the topology selection
+        page.show_view("list")
+        self.root.update()
+        self.assertEqual(page.list_frame.winfo_manager(), "pack")
+        self.assertEqual(page.topology_frame.winfo_manager(), "")
+        page.tree.selection_set("obd:7E8")
+        self.root.update()
+        self.assertEqual(page.topology.selected, "obd:7E8")
+        page.tree.selection_set("section:obd")                # a heading is not a system
+        self.root.update()
+        self.assertEqual(page.tree.selection(), ())
+        # a double-click opens it
+        page.show_view("topology")
+        self.click(abs_row.key, double=True)
+        self.assertEqual(app.nb.select(), str(app.modules_tab))
+        self.assertEqual(app.module_tree.selection(), (str(abs_row.target),))
+        # the selection survives a language change
+        app.change_language("ar")
+        self.assertEqual(app.autoscan.topology.selected, abs_row.key)
+
+    def test_quick_erase(self):
+        app = self.open()
+        before = app._summary().total()
+        self.assertEqual(str(app.erase_btn["state"]), "normal")
+        bodies = []
+
+        def ask(parent, tr, title, body, buttons, **kw):
+            bodies.append(body)
+            return "clear"
+        with patch.object(self.mod.dialogs, "ask", side_effect=ask), \
+                patch.object(self.mod.dialogs, "message",
+                             side_effect=lambda p, tr, t, body, **kw: bodies.append(body)):
+            app.erase_btn.invoke()
+            self.wait(lambda: not app.clear_pending and len(bodies) == 2)
+        confirm, result = bodies
+        self.assertIn(("warning", app.tr("clear.airbag_warning")), confirm)
+        after = app._summary().total()
+        self.assertLess(after, before)
+        self.assertIn(("heading", app.tr("erase.left_title")), result)
+        self.assertEqual(app.status_text, app.tr("erase.done", codes=after))
+        self.assertEqual(app.autoscan.total_var.get(), app.T("autoscan.dtcs", count=after))
+
+    def test_quick_erase_cancelled_or_low_battery(self):
+        app = self.open()
+        before = app._summary().total()
+        with patch.object(self.mod.dialogs, "ask", return_value="cancel"):
+            app.quick_erase()
+            self.wait(lambda: not app.clear_pending)
+        self.assertEqual(app._summary().total(), before)
+        app.bus.sim_battery_voltage = 11.2
+        with patch.object(self.mod.dialogs, "ask_yes_no", return_value=False) as warn, \
+                patch.object(self.mod.dialogs, "ask") as confirm:
+            app.quick_erase()
+            self.wait(lambda: not app.clear_pending)
+        warn.assert_called_once()
+        confirm.assert_not_called()
+        self.assertEqual(app._summary().total(), before)
+
+    def test_esc_goes_back_to_step_two(self):
+        app = self.open()
+        app.esc_btn.invoke()
+        self.wait(lambda: app.screen == "connect")
+
+    def test_arabic_layout_is_mirrored(self):
+        app = self.open(lang="ar")
+        self.assertEqual(app.menu.pack_info()["side"], "right")
+        lay = app.autoscan.topology.layout
+        first_row = [n for n in lay.nodes if n.y == lay.nodes[0].y]
+        self.assertEqual(first_row[0].x, max(n.x for n in first_row))
+        self.assertEqual(app.autoscan.tree["displaycolumns"][0], "codes")
+        self.assertIn("2002", app.info_vars["brand"].get())
+
+
+if __name__ == "__main__":
+    unittest.main()

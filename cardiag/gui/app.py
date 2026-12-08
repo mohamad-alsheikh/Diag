@@ -25,6 +25,7 @@ from tkinter.scrolledtext import ScrolledText
 
 from .. import __version__
 from ..applog import LOG_DIR, setup_logging
+from ..erase import apply_result, plan_quick_erase, run_quick_erase
 from ..brand_index import load_brand_index
 from ..i18n import LANGUAGES, Translator
 from ..diag import (MODULE_KINDS, NOT_SCANNED, BrandDataError, ModuleResult, clear_module,
@@ -38,19 +39,24 @@ from ..presentation import (MODULE_HELP, battery_no_power, battery_text, clear_e
                             codes_summary, format_value, group_dtcs, is_number, mil_text,
                             module_clear_body, module_clear_result_body,
                             module_display_label, module_dtcs, module_label, module_row,
-                            module_status_text, module_summary, pid_name, unit_name)
+                            module_status_text, module_summary, pid_name,
+                            quick_erase_body, quick_erase_result_body, unit_name)
 from ..quickscan import (BUSY_STATES, COMPLETE, CONNECTED, CONNECTING, DISCONNECTED, FAILED,
-                         IDENTIFY, IDENTIFYING, MODULES, PARTIAL, SCANNING, SYS_ERROR,
-                         SYS_FAULTS, SYS_NO_ANSWER, SYS_OK, SessionStatus, build_summary,
-                         run_quick_scan, scan_outcome, status_texts)
+                         IDENTIFY, IDENTIFYING, MODULES, PARTIAL, SCANNING,
+                         SessionStatus, build_summary,
+                         progress_fraction, run_quick_scan, scan_outcome, scan_steps,
+                         status_texts)
 from ..report import ReportError, SessionSnapshot, build_report, default_filename, write_pdf
 from ..settings import load_settings, save_settings
 from ..sim import SimulatedCanBus
+from ..vin import year_from_vin
 from ..websearch import GOOGLE, YOUTUBE, search_query, search_url, vehicle_for_search
 from . import dialogs
+from .autoscan_page import AutoScanPage
 from .home import BG as HOME_BG
 from .home import BrandHome
 from .connect_page import ConnectPage
+from .side_menu import SideMenu
 from .validation import (battery_voltage_warning, clear_result_text,
                          j2534_discovery_notice, live_data_loss_check_due,
                          parse_poll_interval, report_error_message,
@@ -161,6 +167,8 @@ class App:
         self.quick_running = False
         self.back_after_quick = False
         self.obd_error_key: str | None = None    # why the last OBD2 code read failed
+        self.selected_system: str | None = None  # Auto scan selection (SystemRow.key)
+        self.scan_progress: float | None = None  # Quick Scan progress, 0..1
 
         # The brand screen comes first. choice is the picked brand (None for
         # Generic OBD2); brand holds its module data, only for a ready brand.
@@ -284,8 +292,8 @@ class App:
         self._build_session_bar()
         ttk.Label(self.root, textvariable=self.status_var, relief="sunken", anchor=self.anchor,
                   padding=(8, 3), font=FONT).pack(side="bottom", fill="x")
-        self._build_back_bar()
-        self._build_tabs()
+        self._build_action_bar()
+        self._build_body()
         self._restore_state()
         self._set_session(self.session)
 
@@ -303,12 +311,9 @@ class App:
                        highlightbackground="#d9dee7")
         bar.pack(side="top", fill="x", padx=8, pady=(4, 0))
         s, e = self.start, self.end
-        self.quick_btn = ttk.Button(bar, text=self.T("session.quick_scan"),
-                                    command=self.quick_scan, style="Accent.TButton", width=14)
-        self.quick_btn.pack(side=e, padx=(4, 8) if not self.rtl else (8, 4), pady=6)
         self.stop_btn = ttk.Button(bar, text=self.T("session.stop"), command=self.stop_scan,
                                    width=8)
-        self.stop_btn.pack(side=e, padx=4, pady=6)
+        self.stop_btn.pack(side=e, padx=(4, 8) if not self.rtl else (8, 4), pady=6)
         self.session_chip = tk.Label(bar, font=FONT_BOLD, padx=10, pady=3)
         self.session_chip.pack(side=s, padx=8, pady=6)
         texts = tk.Frame(bar, bg="#f8fafc")
@@ -370,14 +375,56 @@ class App:
                  anchor=self.anchor, justify="right" if self.rtl else "left",
                  padx=10, pady=5).pack(side="top", fill="x", padx=8, pady=(2, 0))
 
-    def _build_back_bar(self):
-        bar = ttk.Frame(self.root, padding=(8, 2, 8, 4))
-        bar.pack(side="bottom", fill="x")
-        self.back_btn = ttk.Button(bar, text=self.T("connect.back_to_connect"),
-                                   command=self.go_connect)
-        self.back_btn.pack(side=self.start)
-        ttk.Label(bar, text=self.T("home.current", brand=self._brand_label()), font=FONT_BOLD,
-                  foreground=MUTED).pack(side=self.start, padx=12)
+    def _build_action_bar(self):
+        """Bottom of step 3: the car (VIN, brand, year) on the start side, and
+        Report, Quick Erase, Fault Scan, Enter System and ESC on the end side."""
+        bar = tk.Frame(self.root, bg="#eef2f7", highlightthickness=1,
+                       highlightbackground="#d9dee7")
+        bar.pack(side="bottom", fill="x", padx=8, pady=(2, 4))
+        s, e, a = self.start, self.end, self.anchor
+        # the buttons are packed first: on a narrow window the info is cut, not them
+        buttons = tk.Frame(bar, bg="#eef2f7")
+        buttons.pack(side=e, padx=8, pady=6)
+        info = tk.Frame(bar, bg="#eef2f7")
+        info.pack(side=s, padx=10, pady=6)
+        self.info_vars = {k: tk.StringVar(value="-") for k in
+                          ("vin", "brand", "year", "protocol", "battery", "mil", "interface")}
+        tk.Label(info, textvariable=self.info_vars["vin"], font=("Consolas", 12, "bold"),
+                 bg="#eef2f7").pack(anchor=a)
+        tk.Label(info, textvariable=self.info_vars["brand"], font=FONT_BOLD,
+                 bg="#eef2f7").pack(anchor=a)
+        lines = {}
+        for key in ("protocol", "battery", "mil", "interface"):
+            group = 0 if key in ("protocol", "battery") else 1
+            if group not in lines:
+                lines[group] = tk.Frame(info, bg="#eef2f7")
+                lines[group].pack(anchor=a)
+            details = lines[group]
+            tk.Label(details, text=self.T(f"vehicle.{key}"), font=("Segoe UI", 8),
+                     fg=MUTED, bg="#eef2f7").pack(side=s)
+            label = tk.Label(details, textvariable=self.info_vars[key], font=("Segoe UI", 8),
+                             bg="#eef2f7")
+            label.pack(side=s, padx=(2, 10) if not self.rtl else (10, 2))
+            if key == "battery":
+                self.battery_value_label = label
+        self.info_vars["brand"].set(self.U(self._brand_label()))
+        specs = [("report_btn", "action.report", self.save_report, None),
+                 ("erase_btn", "action.quick_erase", self.quick_erase, None),
+                 ("quick_btn", "action.fault_scan", self.quick_scan, "Accent.TButton"),
+                 ("enter_btn", "action.enter", self.enter_system, None),
+                 ("esc_btn", "action.esc", self.go_connect, None)]
+        for name, key, command, style in specs:
+            kw = {"style": style} if style else {}
+            b = ttk.Button(buttons, text=self.T(key), command=command, width=12, **kw)
+            b.pack(side=s, padx=3, ipady=6)
+            setattr(self, name, b)
+        self.back_btn = self.esc_btn
+
+    def _vehicle_line(self) -> str:
+        """'Toyota 2002': the brand picked on step 1 and the year from the VIN."""
+        year = year_from_vin(self.vehicle_vin())
+        brand = self._brand_label()
+        return self.tr("autoscan.vehicle", brand=brand, year=year) if year else brand
 
     def choose_brand(self, entry):
         """A tile was picked. A ready brand opens the full app with its module
@@ -422,6 +469,7 @@ class App:
         self.live_pids, self.live_selection, self.live_values = [], None, {}
         self.live_stats, self.live_time, self.graph_keys = {}, None, [None, None]
         self.choice, self.brand, self.manual_vin = None, None, None
+        self.selected_system, self.scan_progress = None, None
         self.screen = "home"
         self._build_ui()
 
@@ -542,134 +590,103 @@ class App:
             langs[self.lang_combo.current()]))
         self.lang_combo.pack(side=e)
         ttk.Label(row2, text=self.T("lang.label"), font=FONT).pack(side=e, padx=4)
-        self.report_btn = ttk.Button(row2, text=self.T("bar.save_report"), command=self.save_report)
-        self.report_btn.pack(side=e, padx=16)
         # packed last: on a narrow window this note is cut short, not the controls
         self.batt_note_var = tk.StringVar()
         ttk.Label(row2, textvariable=self.batt_note_var, font=FONT_BOLD,
                   foreground=WARNING_RED).pack(side=s, padx=10)
 
-    def _build_tabs(self):
-        nb = ttk.Notebook(self.root)
-        nb.pack(fill="both", expand=True, padx=8, pady=4)
+    PAGE_OF_MENU = {"auto_scan": "vehicle_tab", "live": "live_tab", "log": "log_tab"}
+
+    def _build_body(self):
+        """Side menu (start side) and the page it shows. The pages sit in a
+        notebook whose tabs are hidden: the menu picks the page."""
+        body = ttk.Frame(self.root)
+        body.pack(fill="both", expand=True, padx=8, pady=4)
+        style = ttk.Style()
+        style.layout("Pages.TNotebook.Tab", [])
+        style.configure("Pages.TNotebook", borderwidth=0, tabmargins=0)
+        nb = ttk.Notebook(body, style="Pages.TNotebook")
         self.nb = nb
-        self.vehicle_tab = self._build_vehicle_tab(nb)
+        self.autoscan = AutoScanPage(nb, self)
+        self.vehicle_tab = self.autoscan
+        self.systems_tree = self.autoscan.tree
         self.codes_tab = self._build_codes_tab(nb)
         self.modules_tab = self._build_modules_tab(nb)
         self.live_tab = self._build_live_tab(nb)
         self.log_tab = self._build_log_tab(nb)
-        tabs = [(self.vehicle_tab, "tab.vehicle"), (self.codes_tab, "tab.codes"),
-                (self.modules_tab, "tab.modules"), (self.live_tab, "tab.live"),
-                (self.log_tab, "tab.log")]
+        pages = [(self.vehicle_tab, "tab.vehicle"), (self.codes_tab, "tab.codes"),
+                 (self.modules_tab, "tab.modules"), (self.live_tab, "tab.live"),
+                 (self.log_tab, "tab.log")]
         if self.brand is None:
             # generic OBD2 mode: engine codes and live data only. The modules
-            # tab is still built (other code refers to it) but not shown.
-            tabs.pop(2)
-        # In Arabic the tabs sit on the right, first tab right-most
-        for frame, key in (reversed(tabs) if self.rtl else tabs):
-            nb.add(frame, text=f"  {self.T(key)}  ")
+            # page is still built (other code refers to it) but not shown.
+            pages.pop(2)
+        for frame, key in pages:
+            nb.add(frame, text=self.T(key))
+        items = [("auto_scan", self.tr("menu.auto_scan"),
+                  lambda: self.show_page("auto_scan"), "auto_scan"),
+                 ("units", self.tr("menu.units"), lambda: self.show_page("units"), "units"),
+                 ("live", self.tr("menu.live"), lambda: self.show_page("live"), "live"),
+                 ("report", self.tr("menu.report"), lambda: self.save_report(), "report")]
+        bottom = [("log", self.tr("menu.log"), lambda: self.show_page("log"), "log")]
+        self.menu = SideMenu(body, self.tr, items, bottom)
+        self.menu.pack(side=self.start, fill="y")
+        nb.pack(side=self.start, fill="both", expand=True,
+                padx=(8, 0) if not self.rtl else (0, 8))
+        nb.bind("<<NotebookTabChanged>>", lambda e: self._page_changed())
         nb.select(self.vehicle_tab)
+        self._page_changed()
 
-    def _build_vehicle_tab(self, nb):
-        """Vehicle info on top, then every system the scan asked, with its result
-        (like the 'systems scanned' page of a workshop scan report)."""
-        f = ttk.Frame(nb, padding=(14, 10))
-        self.info_vars = {}
-        top = ttk.Frame(f)
-        top.pack(fill="x")
-        grid = ttk.Frame(top)
-        grid.pack(side=self.start, anchor="n")
-        key_col, val_col = (1, 0) if self.rtl else (0, 1)
-        fields = ("brand", "vin", "protocol", "battery", "mil", "interface")
-        for row, key in enumerate(fields):
-            ttk.Label(grid, text=self.T(f"vehicle.{key}"), font=FONT_BOLD).grid(
-                row=row, column=key_col, sticky=self.anchor, pady=2, padx=12)
-            var = tk.StringVar(value="-")
-            font = ("Consolas", 13, "bold") if key == "vin" else FONT
-            label = ttk.Label(grid, textvariable=var, font=font)
-            label.grid(row=row, column=val_col, sticky=self.anchor, padx=12)
-            self.info_vars[key] = var
-            if key == "battery":
-                self.battery_value_label = label
-        self.info_vars["brand"].set(self.U(self._brand_label()))
-        self.refresh_info_btn = ttk.Button(top, text=self.T("vehicle.refresh"),
-                                           command=self.read_vehicle_info)
-        self.refresh_info_btn.pack(side=self.end, anchor="n")
+    def show_page(self, key: str):
+        """A menu item: auto_scan, units (the brand's modules, or the OBD2
+        codes in generic mode), live or log."""
+        if key == "units":
+            page = self.modules_tab if self.brand is not None else self.codes_tab
+        else:
+            page = getattr(self, self.PAGE_OF_MENU[key])
+        self.nb.select(page)
+        self._page_changed()
 
-        head = ttk.Frame(f)
-        head.pack(fill="x", pady=(14, 4))
-        ttk.Label(head, text=self.T("summary.title"), font=("Segoe UI", 12, "bold")).pack(
-            side=self.start)
-        self.summary_totals = tk.StringVar()
-        ttk.Label(head, textvariable=self.summary_totals, font=FONT_BOLD).pack(
-            side=self.start, padx=14)
-        ttk.Label(f, text=self.U(self.tr("summary.help"), 140), font=("Segoe UI", 9),
-                  foreground=MUTED, justify="right" if self.rtl else "left").pack(
-            anchor=self.anchor, pady=(0, 4))
-        self.systems_tree = self._make_tree(f, [
-            ("result", "summary.col_result", 210, "text", False),
-            ("name", "summary.col_system", 360, "text", True),
-            ("address", "summary.col_address", 130, "text", False),
-            ("codes", "summary.col_codes", 90, "num", False)], height=11)
-        t = self.systems_tree
-        t.tag_configure("section", background="#eef2f7", font=FONT_BOLD)
-        t.tag_configure(SYS_OK, foreground="#15803d")
-        t.tag_configure(SYS_FAULTS, foreground=WARNING_RED, font=FONT_BOLD)
-        t.tag_configure(SYS_ERROR, foreground="#b45309")
-        t.tag_configure("silent", foreground=MUTED)
-        t.pack(fill="both", expand=True)
-        t.bind("<<TreeviewSelect>>", lambda e: self._open_system())
-        return f
+    def _page_changed(self):
+        if not hasattr(self, "menu"):
+            return
+        current = self.nb.select()
+        for key, attr in (("auto_scan", "vehicle_tab"), ("units", "codes_tab"),
+                          ("units", "modules_tab"), ("live", "live_tab"), ("log", "log_tab")):
+            if current == str(getattr(self, attr)):
+                self.menu.set_active(key)
+                return
 
     # ---------------------------------------------------------------- systems summary
-    RESULT_MARKS = {SYS_OK: "✔", SYS_FAULTS: "✖", SYS_ERROR: "!", SYS_NO_ANSWER: "—"}
-
     def _summary(self):
         return build_summary(self.info, self.dtcs, self.obd_error_key, self.module_results,
                              self.brand, self.tr)
 
     def _show_summary(self):
-        if self.screen != "main" or not hasattr(self, "systems_tree"):
+        if self.screen != "main" or not hasattr(self, "autoscan"):
             return
-        tree, tr = self.systems_tree, self.tr
-        tree.delete(*tree.get_children())
-        summary = self._summary()
-        self._summary_rows = {}
-        sections = [("obd", "summary.section_obd")]
+        tr, summary = self.tr, self._summary()
+        sections = [("obd", tr("summary.section_obd", codes=summary.total("obd")))]
         if self.brand is not None:
-            sections.append(("modules", "summary.section_modules"))
-        for section, key in sections:
-            rows = summary.section(section)
-            title = tr(key, brand=self._brand_label(), codes=summary.total(section))
-            tree.insert("", "end", iid=f"section:{section}", tags=("section",),
-                        values=self._row("", title, "", ""))
-            if not rows:
-                tree.insert("", "end", iid=f"empty:{section}", tags=("silent",),
-                            values=self._row("", tr("summary.no_systems"), "", ""))
-            for r in rows:
-                mark = self.RESULT_MARKS.get(r.result, "·")
-                # the reason (r.note) is in the status bar and the module's
-                # details; the cell stays short so nothing is cut off
-                text = tr(f"summary.result.{r.result}")
-                count = "-" if r.count is None else str(r.count)
-                tag = r.result if r.result in (SYS_OK, SYS_FAULTS, SYS_ERROR) else "silent"
-                tree.insert("", "end", iid=r.key, tags=(tag,),
-                            values=self._row(f"{mark}  {text}", r.name, r.address, count))
-                self._summary_rows[r.key] = r
-        if self.dtcs is None and self.module_results is None and not self.obd_error_key:
-            self.summary_totals.set(self.U(tr("summary.not_scanned_yet")))
-        else:
-            self.summary_totals.set(self.U(tr(
-                "summary.totals", systems=len(summary.rows), answered=summary.answered,
-                faults=summary.with_faults, codes=summary.total())))
+            sections.append(("modules", tr("summary.section_modules", brand=self._brand_label(),
+                                           codes=summary.total("modules"))))
+        scanned = not (self.dtcs is None and self.module_results is None
+                       and not self.obd_error_key)
+        self.autoscan.show(summary, sections, scanned)
+        self._set_connected(self.obd is not None)
 
-    def _open_system(self):
-        """Show the clicked system's codes or module details (no new scan)."""
-        sel = self.systems_tree.selection()
-        row = self._summary_rows.get(sel[0]) if sel else None
+    def system_selected(self, key: str | None):
+        """A system was clicked in Topology or List (selected, not opened)."""
+        self.selected_system = key
+        if hasattr(self, "enter_btn"):
+            self.enter_btn.configure(state="normal" if key else "disabled")
+
+    def enter_system(self):
+        """Enter System (or a double-click): the selected system's codes and
+        details, from what was already read (no new scan)."""
+        row = self.autoscan.rows.get(self.selected_system) if self.selected_system else None
         if row is None:
             return
-        self.systems_tree.selection_remove(*sel)
         if row.section == "obd":
             self.nb.select(self.codes_tab)
         elif self.brand is not None:
@@ -677,6 +694,7 @@ class App:
             if self.module_results is not None and self.module_tree.exists(str(row.target)):
                 self.module_tree.selection_set(str(row.target))
                 self.module_tree.see(str(row.target))
+        self._page_changed()
 
     def _build_codes_tab(self, nb):
         f = ttk.Frame(nb, padding=8)
@@ -882,6 +900,9 @@ class App:
             self.info_vars["interface"].set(self._iface_text())
         self._show_codes_view()
         self._show_modules()
+        self.autoscan.set_progress(self.scan_progress)
+        if self.selected_system:
+            self.autoscan.select(self.selected_system)
         self._fill_pid_list()
         if self.live_pids:
             self._prepare_live_table(self.live_pids)
@@ -972,10 +993,14 @@ class App:
         if self.screen != "main":
             return
         state = "normal" if connected else "disabled"
-        for b in (self.read_codes_btn, self.live_start_btn, self.live_stop_btn,
-                  self.refresh_info_btn):
+        for b in (self.read_codes_btn, self.live_start_btn, self.live_stop_btn):
             b.configure(state=state)
         busy = self.clear_pending or self.scan_running or self.quick_running
+        has_codes = not plan_quick_erase(self._summary(), self.module_results).empty
+        self.erase_btn.configure(state="normal" if connected and not busy and has_codes
+                                 else "disabled")
+        self.report_btn.configure(state="disabled" if self.report_busy else "normal")
+        self.enter_btn.configure(state="normal" if self.selected_system else "disabled")
         self.read_codes_btn.configure(state="normal" if connected and not busy else "disabled")
         self.quick_btn.configure(state="normal" if connected and not busy and not self.connecting
                                  else "disabled")
@@ -1136,7 +1161,7 @@ class App:
         else:
             self.batt_note_var.set("")
             self.info_vars["battery"].set(self.U(batt))
-            self.battery_value_label.configure(foreground="")
+            self.battery_value_label.configure(foreground="#111827")
 
     def module_label(self, ecu_id: int) -> str:
         for e, name, role, _ in self.info.get("ecus", []):
@@ -1159,17 +1184,9 @@ class App:
         self.info_vars["protocol"].set(info.get("protocol", "-"))
         self._show_battery(info.get("battery"))
         self.info_vars["mil"].set(self.U(mil_text(info.get("mil"), self.tr)))
+        self.info_vars["brand"].set(self.U(self._vehicle_line()))
         self._fill_pid_list()
         self._show_summary()
-
-    def read_vehicle_info(self):
-        self.stop_live()
-        self._set_status(self.tr("status.reading_info"))
-        obd = self.obd
-        self.worker.submit(lambda: self._collect_info(obd),
-                           lambda info: (self._show_info(info),
-                                         self._set_status(self.tr("status.info_updated"))),
-                           self._error)
 
     def disconnect(self, then=None):
         self.stop_live()
@@ -1309,6 +1326,49 @@ class App:
         if status:
             self._set_status(status)
 
+    # ================================================================== Quick Erase
+    def quick_erase(self):
+        """Clear the codes of every system that has codes: the battery check,
+        one confirmation (with the airbag warning when the airbag module is
+        included), then the existing clear requests, then a fresh read."""
+        if not self.obd or self.clear_pending or self.scan_running or self.quick_running:
+            return
+        plan = plan_quick_erase(self._summary(), self.module_results)
+        if plan.empty:
+            dialogs.message(self.root, self.tr, self.tr("erase.title"), self.tr("erase.nothing"))
+            return
+        self.clear_codes(confirm=lambda obd: self._confirm_quick_erase(obd, plan))
+
+    def _confirm_quick_erase(self, obd: ObdClient, plan):
+        tr = self.tr
+        choice = dialogs.ask(self.root, tr, tr("erase.title"), quick_erase_body(plan, tr),
+                             [("clear", tr("erase.confirm")), ("cancel", tr("dialog.cancel"))],
+                             icon="warning", default="cancel", cancel="cancel", width=78)
+        if choice != "clear" or self.obd is not obd:
+            self._finish_clear(tr("status.clear_cancelled"))
+            return
+        self._set_status(tr("status.clearing"))
+        bus, brand = self.bus, self.brand
+
+        def ok(result):
+            self._finish_clear()
+            if self.obd is not obd:
+                return
+            if plan.obd:
+                if result.dtcs is not None:
+                    self.dtcs, self.obd_error_key = result.dtcs, None
+                elif result.obd_error_key:
+                    self.dtcs, self.obd_error_key = None, result.obd_error_key
+            self.module_results = apply_result(self.module_results, result)
+            self._show_codes_view()
+            self._show_modules()
+            after = self._summary()
+            self._set_status(tr("erase.done", codes=after.total()))
+            dialogs.message(self.root, tr, tr("erase.title"), quick_erase_result_body(
+                result, after, tr, self.module_label, lambda o: clear_result_text(o, tr)))
+        self.worker.submit(lambda: run_quick_erase(obd, bus, brand, plan, confirmed=True),
+                           ok, self._clear_failed)
+
     # ================================================================== Quick Scan
     def quick_scan(self):
         """Vehicle info, OBD2 codes (03, 07, 0A) and, for a brand with module
@@ -1322,6 +1382,7 @@ class App:
         obd, bus, brand, stop = self.obd, self.bus, self.brand, self.scan_stop
         self._set_session(SessionStatus(IDENTIFYING))
         self._set_status(self.tr("status.quick_started"))
+        self._set_progress(0.0)
 
         def progress(step, module, n, total):        # worker thread: no Tk here
             self.ui_queue.put((self._quick_progress, (step, module, n, total)))
@@ -1350,6 +1411,7 @@ class App:
         step, module, n, total = args
         if not self.quick_running:
             return
+        self._set_progress(progress_fraction(step, n, total, scan_steps(self.brand)))
         if step == IDENTIFY:
             self._set_session(SessionStatus(IDENTIFYING))
         elif step == MODULES:
@@ -1358,7 +1420,13 @@ class App:
         else:
             self._set_session(SessionStatus(SCANNING, self.tr("session.step.obd")))
 
+    def _set_progress(self, fraction: float | None):
+        self.scan_progress = fraction
+        if self.screen == "main" and hasattr(self, "autoscan"):
+            self.autoscan.set_progress(fraction)
+
     def _quick_done(self, result):
+        self._set_progress(1.0)
         if result.info is not None:
             self._show_info(result.info)
         if result.dtcs is not None or result.obd_error_key:

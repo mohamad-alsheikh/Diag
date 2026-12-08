@@ -1,0 +1,99 @@
+"""The menu on the side of step 3: Auto scan, Control units, Live data,
+Report (and the session log, kept apart at the bottom).
+
+CarDiag only reads, so there is no service, coding or programming entry. In
+Arabic the menu is on the right. The small icons are drawn with lines, so
+no image files are needed.
+"""
+
+from __future__ import annotations
+
+import tkinter as tk
+
+MENU_BG = "#1e293b"
+ITEM_FG = "#e2e8f0"
+ACTIVE_BG = "#0d9488"
+HOVER_BG = "#334155"
+FONT = ("Segoe UI", 10)
+FONT_BOLD = ("Segoe UI", 10, "bold")
+
+
+def draw_icon(c: tk.Canvas, kind: str, color: str):
+    """18 x 18 px line icons of our own."""
+    c.delete("all")
+    if kind == "auto_scan":                  # a box with branches: systems under OBD
+        c.create_rectangle(6, 1, 12, 5, outline=color, width=2)
+        c.create_line(9, 5, 9, 9, fill=color, width=2)
+        c.create_line(3, 9, 15, 9, fill=color, width=2)
+        for x in (3, 9, 15):
+            c.create_line(x, 9, x, 12, fill=color, width=2)
+            c.create_rectangle(x - 2, 12, x + 2, 16, outline=color, width=2)
+    elif kind == "units":                    # a grid of modules
+        for x in (2, 10):
+            for y in (2, 10):
+                c.create_rectangle(x, y, x + 6, y + 6, outline=color, width=2)
+    elif kind == "live":                     # a pulse line
+        c.create_line(1, 10, 5, 10, 7, 4, 10, 15, 12, 9, 17, 9, fill=color, width=2)
+    elif kind == "report":                   # a page with lines
+        c.create_rectangle(3, 1, 15, 17, outline=color, width=2)
+        for y in (6, 10, 13):
+            c.create_line(6, y, 12, y, fill=color, width=1)
+    else:                                    # log: lines of text
+        for y in (4, 9, 14):
+            c.create_line(2, y, 16, y, fill=color, width=2)
+
+
+class SideMenu(tk.Frame):
+    """items: (key, label, command, icon). A page item stays highlighted;
+    an action item (Report) runs and leaves the highlight where it was."""
+
+    def __init__(self, parent, tr, items, bottom_items=(), width=190):
+        super().__init__(parent, bg=MENU_BG, width=width)
+        self.tr = tr
+        self.pack_propagate(False)
+        self.rows: dict[str, tuple[tk.Frame, tk.Canvas, tk.Label, str]] = {}
+        self.commands: dict[str, object] = {}
+        self.active: str | None = None
+        anchor = "e" if tr.rtl else "w"
+        for key, label, command, icon in items:
+            self._add(key, label, command, icon, anchor, "top")
+        for key, label, command, icon in reversed(bottom_items):
+            self._add(key, label, command, icon, anchor, "bottom")
+
+    def _add(self, key, label, command, icon, anchor, side):
+        row = tk.Frame(self, bg=MENU_BG, cursor="hand2")
+        row.pack(side=side, fill="x", pady=1)
+        s = "right" if self.tr.rtl else "left"
+        c = tk.Canvas(row, width=18, height=18, bg=MENU_BG, highlightthickness=0)
+        c.pack(side=s, padx=(14, 10) if not self.tr.rtl else (10, 14), pady=10)
+        draw_icon(c, icon, ITEM_FG)
+        lab = tk.Label(row, text=self.tr.ui(label), bg=MENU_BG, fg=ITEM_FG, font=FONT,
+                       anchor=anchor)
+        lab.pack(side=s, fill="x", expand=True)
+        self.rows[key] = (row, c, lab, icon)
+        self.commands[key] = command
+        for w in (row, c, lab):
+            w.bind("<Button-1>", lambda e, k=key: self.invoke(k))
+            w.bind("<Enter>", lambda e, k=key: self._paint(k, hover=True))
+            w.bind("<Leave>", lambda e, k=key: self._paint(k))
+
+    def keys(self) -> list[str]:
+        return list(self.rows)
+
+    def invoke(self, key: str):
+        command = self.commands.get(key)
+        if command:
+            command()
+
+    def set_active(self, key: str | None):
+        self.active = key
+        for k in self.rows:
+            self._paint(k)
+
+    def _paint(self, key: str, hover: bool = False):
+        row, c, lab, icon = self.rows[key]
+        bg = ACTIVE_BG if key == self.active else HOVER_BG if hover else MENU_BG
+        font = FONT_BOLD if key == self.active else FONT
+        for w in (row, c):
+            w.configure(bg=bg)
+        lab.configure(bg=bg, font=font)
