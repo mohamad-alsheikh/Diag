@@ -1,0 +1,416 @@
+"""Step 2, "Connect and identify": typed VINs, the WMI -> make lookup, brand
+families, what the page allows, and the flow between the three steps (on the
+simulator). All VINs here are made up or the simulator's."""
+
+import os
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+
+from cardiag import brand_index as bi
+from cardiag import connect_flow as cf
+from cardiag import vin as V
+from cardiag.diag import BrandDataError
+from cardiag.sim.vehicle import SIM_VIN
+
+TOYOTA_VIN = "JTDBR32E720123456"     # the simulator's VIN
+LEXUS_VIN = "JTHBK1GG5E2123456"
+NISSAN_VIN = "JN1AZ4EH5FM123456"
+KIA_VIN = "KNAFX4A68F5123456"
+GENESIS_VIN = "KMTG34LA1MU123456"
+HYUNDAI_VIN = "KMHD84LF5JU123456"
+INFINITI_VIN = "JNKCV61F59M123456"
+VW_VIN = "WVWZZZ1KZBW123456"
+AUDI_VIN = "WAUZZZ8V5JA123456"
+PORSCHE_VIN = "WP0ZZZ99ZJS123456"
+SKODA_VIN = "TMBJG7NE5J0123456"
+SEAT_VIN = "VSSZZZ5FZJR123456"
+JEEP_VIN = "1C4RJFAG5FC123456"     # FCA US WMI: shared by Chrysler, Dodge, Jeep and RAM
+UNKNOWN_VIN = "XTAZZZ1KZBW123456"   # a WMI that is not in our list
+UNLISTED_PREFIX_VIN = "JTXZZZ1KZBW123456"  # JT is not a complete WMI
+
+
+def brand(key):
+    return bi.find_brand(bi.load_brand_index(), key)
+
+
+class TypedVinTests(unittest.TestCase):
+    def test_valid_vin_is_cleaned(self):
+        self.assertIsNone(V.vin_error(" jtdbr32e7-20123456 "))
+        self.assertEqual(V.normalize_vin(" jtdbr32e7-20123456 "), TOYOTA_VIN)
+
+    def test_errors(self):
+        self.assertEqual(V.vin_error(""), "vin.err_empty")
+        self.assertEqual(V.vin_error("   "), "vin.err_empty")
+        self.assertEqual(V.vin_error("JTDBR32E72012345"), "vin.err_length")      # 16
+        self.assertEqual(V.vin_error("JTDBR32E7201234567"), "vin.err_length")    # 18
+        for letter in "IOQ":
+            self.assertEqual(V.vin_error("JTDBR32E72012345" + letter), "vin.err_ioq")
+        self.assertEqual(V.vin_error("JTDBR32E72012345*"), "vin.err_chars")
+        self.assertEqual(V.vin_error("JTDBR32E72012345é"), "vin.err_chars")
+
+    def test_error_texts_exist_with_count(self):
+        from cardiag.i18n import Translator
+        for lang in ("en", "ar"):
+            tr = Translator(lang)
+            self.assertIn("16", tr("vin.err_length", count=16))
+            for key in ("vin.err_empty", "vin.err_ioq", "vin.err_chars"):
+                self.assertNotEqual(tr(key), key)
+
+
+class WmiTests(unittest.TestCase):
+    def test_make_from_wmi(self):
+        self.assertEqual(V.make_for_vin(TOYOTA_VIN).key, "toyota")      # exact 3-character JTD
+        self.assertEqual(V.make_for_vin(LEXUS_VIN).key, "lexus")        # exact 3-character JTH
+        self.assertEqual(V.make_for_vin("JTMHV05J904123456").key, "toyota")   # Land Cruiser
+        self.assertEqual(V.make_for_vin(NISSAN_VIN).key, "nissan")
+        self.assertEqual(V.make_for_vin(SKODA_VIN).key, "skoda")        # no tile, still known
+        self.assertIsNone(V.make_for_vin(UNKNOWN_VIN))
+        self.assertIsNone(V.make_for_vin("JTDBR32E72012345"))           # not a VIN
+
+    def test_families_match(self):
+        cases = [("toyota", LEXUS_VIN), ("lexus", TOYOTA_VIN),
+                 ("hyundai", KIA_VIN), ("kia", GENESIS_VIN), ("genesis", HYUNDAI_VIN),
+                 ("nissan", INFINITI_VIN), ("infiniti", NISSAN_VIN),
+                 ("volkswagen", AUDI_VIN), ("audi", PORSCHE_VIN), ("porsche", SKODA_VIN),
+                 ("volkswagen", SEAT_VIN),
+                 ("jeep", JEEP_VIN), ("dodge", JEEP_VIN), ("chrysler", JEEP_VIN), ("ram", JEEP_VIN)]
+        for key, vin in cases:
+            self.assertEqual(V.brand_check(vin, brand(key)), V.MATCH, (key, vin))
+
+    def test_other_family_is_a_mismatch(self):
+        cases = [("toyota", NISSAN_VIN), ("nissan", TOYOTA_VIN), ("hyundai", TOYOTA_VIN),
+                 ("toyota", KIA_VIN), ("volkswagen", NISSAN_VIN), ("lexus", INFINITI_VIN),
+                 ("ford", JEEP_VIN)]
+        for key, vin in cases:
+            self.assertEqual(V.brand_check(vin, brand(key)), V.MISMATCH, (key, vin))
+
+    def test_unknown_wmi_and_generic(self):
+        self.assertEqual(V.brand_check(UNKNOWN_VIN, brand("toyota")), V.UNKNOWN)
+        self.assertIsNone(V.make_for_vin(UNLISTED_PREFIX_VIN))
+        self.assertEqual(V.brand_check(UNLISTED_PREFIX_VIN, brand("nissan")), V.UNKNOWN)
+        self.assertEqual(V.brand_check(UNKNOWN_VIN, brand("jac")), V.UNKNOWN)
+        self.assertEqual(V.brand_check(NISSAN_VIN, None), V.NO_BRAND)      # Generic OBD2
+
+    def test_requested_families(self):
+        group = {make.key: make.group for make in bi.load_all_makes()}
+        for keys in (("toyota", "lexus"), ("hyundai", "kia", "genesis"), ("nissan", "infiniti"),
+                     ("volkswagen", "audi", "porsche", "skoda", "seat")):
+            self.assertEqual(len({group[k] for k in keys}), 1, keys)
+        self.assertNotEqual(group["toyota"], group["nissan"])
+
+    def test_wmi_data_is_clean(self):
+        makes = bi.load_all_makes()
+        tiles = bi.load_brand_index()
+        self.assertEqual(makes[:len(tiles)], tiles)
+        self.assertNotIn("skoda", [t.key for t in tiles])      # no tile, only for the check
+        seen = {}
+        for make in makes:
+            for wmi in make.wmi:
+                self.assertNotIn(wmi, seen, f"{wmi}: {make.key} and {seen.get(wmi)}")
+                seen[wmi] = make.key
+        self.assertTrue(brand("toyota").wmi)
+
+    def test_bad_wmi_data_is_refused(self):
+        base = {"key": "a", "en": "A", "ar": "أ", "ready": False}
+        for bad in (["JT"], ["JTI"], ["J"], ["JTDB"], "JT", [3]):
+            with self.assertRaises(BrandDataError):
+                bi.parse_makes({"brands": [dict(base, wmi=bad)]})
+        twice = {"brands": [dict(base, wmi=["JT1"]), dict(base, key="b", wmi=["JT1"])]}
+        with self.assertRaises(BrandDataError):
+            bi.parse_makes(twice)
+        ready_other = {"brands": [base], "other_makes": [dict(base, key="c", ready=True,
+                                                              brand_file="x")]}
+        with self.assertRaises(BrandDataError):
+            bi.parse_makes(ready_other)
+
+    def test_search_make_from_vin(self):
+        from cardiag import websearch as ws
+        self.assertEqual(ws.make_from_vin(NISSAN_VIN), "Nissan")
+        self.assertIsNone(ws.make_from_vin(JEEP_VIN))      # shared WMI: make not known for sure
+
+
+class StepViewTests(unittest.TestCase):
+    toyota = property(lambda self: brand("toyota"))
+
+    def test_not_connected(self):
+        v = cf.step_view(False, TOYOTA_VIN, None, self.toyota)
+        self.assertIsNone(v.vin)                        # the car VIN needs a connection
+        self.assertFalse(v.can_continue)
+        self.assertEqual(v.message_key, "connect.need_connection")
+
+    def test_car_vin_that_matches(self):
+        v = cf.step_view(True, TOYOTA_VIN, None, self.toyota)
+        self.assertTrue(v.can_continue)
+        self.assertEqual((v.check, v.source, v.make, v.year), (V.MATCH, "car", "Toyota", 2002))
+        self.assertFalse(v.offer_skip)
+        self.assertFalse(v.manual_allowed)
+
+    def test_wrong_brand_blocks(self):
+        v = cf.step_view(True, TOYOTA_VIN, None, brand("nissan"))
+        self.assertFalse(v.can_continue)
+        self.assertFalse(v.offer_skip)
+        self.assertEqual((v.message_key, v.level), ("connect.wrong_brand", cf.ERROR))
+        # a typed VIN cannot hide the car's own VIN
+        v = cf.step_view(True, TOYOTA_VIN, NISSAN_VIN, brand("nissan"))
+        self.assertEqual((v.vin, v.check, v.can_continue), (TOYOTA_VIN, V.MISMATCH, False))
+
+    def test_no_vin_from_car(self):
+        v = cf.step_view(True, None, None, self.toyota, vin_read=False)
+        self.assertEqual(v.message_key, "connect.reading_vin")
+        self.assertFalse(v.offer_skip)
+        v = cf.step_view(True, None, None, self.toyota)
+        self.assertEqual(v.message_key, "connect.no_vin")
+        self.assertFalse(v.can_continue)
+        self.assertTrue(v.offer_skip)
+        self.assertTrue(v.manual_allowed)
+
+    def test_typed_vin(self):
+        v = cf.step_view(True, None, LEXUS_VIN, self.toyota)
+        self.assertEqual((v.source, v.check, v.can_continue), ("manual", V.MATCH, True))
+        v = cf.step_view(False, None, NISSAN_VIN, self.toyota)      # checked before connecting
+        self.assertEqual(v.message_key, "connect.wrong_brand")
+        v = cf.step_view(True, None, NISSAN_VIN, self.toyota)
+        self.assertFalse(v.can_continue)
+        self.assertFalse(v.offer_skip)
+
+    def test_unknown_make_and_generic(self):
+        v = cf.step_view(True, UNKNOWN_VIN, None, self.toyota)
+        self.assertEqual((v.check, v.level, v.can_continue), (V.UNKNOWN, cf.WARN, True))
+        self.assertIsNone(v.make)
+        v = cf.step_view(True, NISSAN_VIN, None, None)
+        self.assertEqual((v.check, v.message_key, v.can_continue),
+                         (V.NO_BRAND, "connect.generic_ok", True))
+
+    def test_ecu_names(self):
+        info = {"ecus": [(0x7E8, "ECM EngineControl", "engine", 3), (0x7E9, None, None, 0),
+                         (0x7EA, "ECM EngineControl", None, 0)]}
+        self.assertEqual(cf.ecu_names_text(info), "ECM EngineControl")
+        self.assertIsNone(cf.ecu_names_text({}))
+
+
+class ConnectStepWindowTests(unittest.TestCase):
+    """The real window, hidden, on the simulator (the only interface here)."""
+
+    def setUp(self):
+        import tkinter as tk
+        try:
+            self.root = tk.Tk()
+        except tk.TclError as e:
+            self.skipTest(f"no display: {e}")
+        self.root.withdraw()
+        self.tmp = tempfile.TemporaryDirectory()
+        self.env = patch.dict(os.environ, {"CARDIAG_SETTINGS_DIR": self.tmp.name})
+        self.env.start()
+        from cardiag.gui import app as app_mod
+        self.app_mod = app_mod
+        with patch.object(app_mod, "list_devices", return_value=[]):
+            self.app = app_mod.App(self.root, {"language": "en"})
+        self.root.update()
+
+    def tearDown(self):
+        self.app.on_close()
+        self.wait(lambda: not self.root_alive(), fail=False)
+        self.env.stop()
+        self.tmp.cleanup()
+
+    def root_alive(self):
+        try:
+            return bool(self.root.winfo_exists())
+        except Exception:
+            return False
+
+    def wait(self, cond, timeout=10.0, fail=True):
+        end = time.monotonic() + timeout
+        while not cond():
+            if time.monotonic() > end:
+                if fail:
+                    self.fail("timed out")
+                return
+            try:
+                self.root.update()
+            except Exception:
+                return
+            time.sleep(0.01)
+
+    def choose(self, key):
+        self.app.choose_brand(brand(key) if key else None)
+        self.assertEqual(self.app.screen, "connect")
+
+    def connect(self):
+        self.app.connect()
+        self.wait(lambda: self.app.obd is not None and not self.app.connecting)
+        self.root.update()
+
+    def page(self):
+        return self.app.connect_page
+
+    def test_step_two_comes_after_the_brand(self):
+        self.choose("toyota")
+        page = self.page()
+        self.assertEqual(str(page.continue_btn["state"]), "disabled")
+        self.assertEqual(str(self.app.connect_btn["state"]), "normal")
+        self.assertEqual(self.app.dev_combo.get(), self.app.T("device.simulator"))
+        self.assertEqual(page.view.message_key, "connect.need_connection")
+
+    def test_connect_identify_and_continue(self):
+        self.choose("toyota")
+        self.connect()
+        page = self.page()
+        self.assertEqual(page.view.check, V.MATCH)
+        self.assertEqual(page.fields["vin"].get(), SIM_VIN)
+        self.assertEqual(page.fields["make"].get(), "Toyota")
+        self.assertEqual(page.fields["year"].get(), "2002")
+        self.assertNotEqual(page.fields["ecu"].get(), "-")
+        self.assertIn("12.", self.app.batt_var.get())
+        self.assertEqual(str(page.continue_btn["state"]), "normal")
+        self.assertEqual(self.app.dtcs, None)                   # nothing read on step 2
+        obd = self.app.obd
+        self.app.continue_to_main()
+        self.assertEqual(self.app.screen, "main")
+        self.assertIs(self.app.obd, obd)                        # connection kept open
+        self.assertEqual(self.app.info_vars["interface"].get(), self.app.T("device.simulator"))
+        self.assertIsNone(self.app.dtcs)                        # Quick Scan reads them
+        self.assertTrue(self.app.quick_running)                  # starts on step 3 entry
+        self.assertEqual(str(self.app.stop_btn["state"]), "normal")
+        self.assertFalse(hasattr(self.app, "connect_page") and self.app.connect_page)
+        self.wait(lambda: not self.app.quick_running)
+        self.assertIsNotNone(self.app.dtcs)
+
+    def test_wrong_brand_cannot_continue(self):
+        self.choose("nissan")
+        self.connect()
+        page = self.page()
+        self.assertEqual(page.view.check, V.MISMATCH)
+        self.assertEqual(str(page.continue_btn["state"]), "disabled")
+        self.assertFalse(page.skip_btn.winfo_ismapped())
+        text = page.message["text"]
+        self.assertIn("This car is not a Nissan. Go back and choose the right brand.", text)
+        self.assertIn("Toyota", text)
+        self.app.continue_to_main()
+        self.assertEqual(self.app.screen, "connect")
+        self.app.continue_without_vin()
+        self.assertEqual(self.app.screen, "connect")
+        # typing another VIN is not possible while the car's VIN is known
+        self.assertEqual(str(page.vin_entry["state"]), "disabled")
+
+    def test_no_vin_typed_vin_and_skip(self):
+        self.choose("toyota")
+        with patch.object(self.app_mod.ObdClient, "read_vin", return_value=None):
+            self.connect()
+        page = self.page()
+        self.assertEqual(page.view.message_key, "connect.no_vin")
+        self.assertTrue(page.skip_btn.winfo_manager())
+        self.assertEqual(str(page.continue_btn["state"]), "disabled")
+        # a bad typed VIN shows why, and changes nothing
+        page.vin_entry_var.set("JTDBR32E7O0123456")
+        page.use_typed_vin()
+        self.assertEqual(page.vin_hint_var.get(), self.app.T("vin.err_ioq"))
+        self.assertIsNone(self.app.manual_vin)
+        page.vin_entry_var.set("JN1AZ4EH5FM12345")
+        page.use_typed_vin()
+        self.assertEqual(page.vin_hint_var.get(), self.app.T("vin.err_length", count=16))
+        # a typed Nissan VIN on a Toyota is refused too
+        page.vin_entry_var.set(NISSAN_VIN)
+        page.use_typed_vin()
+        self.assertEqual(page.view.check, V.MISMATCH)
+        self.assertEqual(str(page.continue_btn["state"]), "disabled")
+        # "Continue without VIN" asks first; saying no stays on step 2
+        page.vin_entry_var.set("")
+        self.app.manual_vin = None
+        page.refresh()
+        with patch.object(self.app_mod.dialogs, "ask_yes_no", return_value=False) as ask:
+            self.app.continue_without_vin()
+        ask.assert_called_once()
+        self.assertEqual(self.app.screen, "connect")
+        with patch.object(self.app_mod.dialogs, "ask_yes_no", return_value=True):
+            self.app.continue_without_vin()
+        self.assertEqual(self.app.screen, "main")
+        self.assertEqual(self.app.info_vars["vin"].get(), self.app.T("vehicle.not_reported"))
+
+    def test_typed_vin_is_used_on_step_three(self):
+        self.choose("toyota")
+        with patch.object(self.app_mod.ObdClient, "read_vin", return_value=None):
+            self.connect()
+        page = self.page()
+        page.vin_entry_var.set(" jthbk1gg5e2123456 ")
+        page.use_typed_vin()
+        self.assertEqual(self.app.manual_vin, LEXUS_VIN)
+        self.assertEqual((page.view.check, page.fields["source"].get()),
+                         (V.MATCH, self.app.T("connect.src_manual")))
+        self.app.continue_to_main()
+        self.assertEqual(self.app.screen, "main")
+        self.assertEqual(self.app.vehicle_vin(), LEXUS_VIN)
+        self.assertIn(LEXUS_VIN, self.app.info_vars["vin"].get())
+
+    def test_read_vin_button(self):
+        self.choose("toyota")
+        with patch.object(self.app_mod.ObdClient, "read_vin", return_value=None):
+            self.connect()
+        self.assertIsNone(self.page().view.vin)
+        self.app.read_vin()                                     # the simulator answers now
+        self.wait(lambda: not self.app.vin_reading)
+        self.assertEqual(self.page().view.vin, SIM_VIN)
+        self.assertEqual(self.page().view.source, "car")
+
+    def test_back_and_escape_between_steps(self):
+        self.choose("toyota")
+        self.connect()
+        self.app.continue_to_main()
+        self.wait(lambda: not self.app.quick_running)
+        obd = self.app.obd
+        self.app.start_live()
+        self.wait(lambda: self.app.live_running)
+        self.app._on_escape()                                  # step 3 -> step 2
+        self.wait(lambda: self.app.screen == "connect")
+        self.assertIs(self.app.obd, obd)                       # still connected
+        self.assertFalse(self.app.live_running)
+        self.assertEqual(self.page().view.check, V.MATCH)
+        self.app.continue_to_main()                            # and back in again
+        self.assertEqual(self.app.screen, "main")
+        self.app.go_home()                                     # the main Back button
+        self.wait(lambda: self.app.screen == "connect")
+        bus = self.app.bus
+        with patch.object(bus, "shutdown", wraps=bus.shutdown) as shutdown:
+            self.app._on_escape()                              # step 2 -> brands
+            self.wait(lambda: self.app.screen == "home")
+        shutdown.assert_called_once()                          # disconnected cleanly
+        self.assertIsNone(self.app.obd)
+        self.assertIsNone(self.app.choice)
+
+    def test_back_from_step_two_without_connection(self):
+        self.choose("kia")
+        self.app._on_escape()
+        self.assertEqual(self.app.screen, "home")
+
+    def test_back_is_refused_while_connecting(self):
+        self.choose("toyota")
+        self.app.connect()
+        self.app._on_escape()
+        self.assertEqual(self.app.screen, "connect")
+        self.assertEqual(self.app.status_text, self.app.tr("connect.back_busy"))
+        self.wait(lambda: not self.app.connecting)
+
+    def test_generic_obd2_skips_the_brand_check(self):
+        self.choose(None)
+        self.connect()
+        self.assertEqual(self.page().view.check, V.NO_BRAND)
+        self.app.continue_to_main()
+        self.assertEqual(self.app.screen, "main")
+
+    def test_arabic_step_two(self):
+        self.choose("toyota")
+        self.app.change_language("ar")
+        self.assertEqual(self.app.screen, "connect")
+        self.connect()
+        page = self.page()
+        self.assertTrue(self.app.rtl)
+        self.assertEqual(page.view.check, V.MATCH)
+        self.assertEqual(page.fields["make"].get(), self.app.U("تويوتا"))
+        self.assertNotEqual(page.message["text"], self.app.tr("connect.brand_ok",
+                                                              brand="تويوتا"))   # marks added
+
+
+if __name__ == "__main__":
+    unittest.main()

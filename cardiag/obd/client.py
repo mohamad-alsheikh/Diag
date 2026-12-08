@@ -198,15 +198,22 @@ class ObdClient:
         iso = self._require()
         out: list[Dtc] = []
         received = False
+        positive_received = False
+        negative_received = False
         for mode, kind in ((0x03, "Stored"), (0x07, "Pending"), (0x0A, "Permanent")):
             replies = iso.request(bytes([mode]), timeout=1.0)
             received = received or bool(replies)
-            for r in self._positive(replies, mode):
+            positive = self._positive(replies, mode)
+            positive_received = positive_received or bool(positive)
+            negative_received = negative_received or any(r.is_negative for r in replies)
+            for r in positive:
                 for code in parse_dtc_response(r.data):
                     out.append(Dtc(code, kind, r.ecu_id, self.ecu_label(r.ecu_id)))
         if not received:
             raise ObdCommunicationError("No ECU responded while reading fault codes.",
                                         key="codes_no_response")
+        if not positive_received and negative_received:
+            raise ObdError("ECU refused to report its fault codes.", key="codes_refused")
         return out
 
     def clear_dtcs(self) -> dict[int, str]:

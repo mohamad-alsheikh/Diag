@@ -68,20 +68,41 @@ py -3.12-32 -m unittest discover -s tests -v
 py -3.12-32 run_gui.py
 ```
 
-The first screen asks for the car brand. Pick **Toyota** (or any brand), then
-choose **Simulator (no car needed)** and click **Connect**.
+The app works in three steps: **1 Brand**, **2 Connect**, **3 Diagnose**.
+Pick **Toyota** (or any brand). On step 2, choose **Simulator (no car needed)**,
+click **Connect**, then **Continue**.
 
 * **Brand screen:** all common brands in Oman and the GCC, names only. Brands
   that sell only electric cars (e.g. Tesla, BYD) are not listed. Type in
   the search box (Arabic or English) to filter them; Enter opens the first one.
-  * **Toyota** has full support: the app opens as usual, with the **Modules** tab.
+  * **Toyota** has full support: step 3 has the **Modules** tab.
   * Any other brand, and the **Generic OBD2** tile, open in generic OBD2 mode:
     engine codes and live data only, with a short note that full support is coming.
-  * **Back to brands** at the bottom, or the **Esc** key, returns to this screen.
-    If the car is connected, it asks first and then disconnects.
   * The list is in `cardiag/data/brands/index.json`. A brand becomes `"ready"`
     when it has its own brand file with module data.
-* **Quick Scan:** after **Connect**, press **Quick Scan**. It reads the vehicle
+* **Step 2, Connect and identify:** the chosen brand and the three steps are at
+  the top.
+  * Pick the cable (**Interface**) and **Protocol**, then click **Connect**. The
+    page shows the connection state and the battery voltage.
+  * The VIN is read from the car when it connects (**Read VIN from car** reads it
+    again). If the car does not give it, type it by hand: 17 letters and
+    numbers, never I, O or Q.
+  * The page then shows the VIN, the manufacturer and model year from the VIN,
+    and the module (ECU) name if the car reports one.
+  * **Wrong brand check:** the first 3 VIN characters (the WMI) tell the maker.
+    If the car is of another brand, the page says "This car is not a ... Go
+    back and choose the right brand." and you cannot continue. Brands of one
+    family count as the same: Toyota/Lexus, Hyundai/Kia/Genesis,
+    Nissan/Infiniti, VW/Audi/Porsche/Skoda/SEAT (also Chrysler/Dodge/Jeep/RAM,
+    Chery/Jetour/Exeed and Haval/GWM/Tank, which share codes). If the maker is
+    not in our list, you may continue after checking the car yourself. The
+    WMI lists are in `index.json`; they are not yet checked on real cars.
+  * No VIN at all? **Continue without VIN** goes on after a warning.
+  * **Continue** opens step 3. The connection stays open.
+* **Back** (or **Esc**): step 3 goes back to step 2 and stays connected. If
+  Quick Scan is running, it stops first and keeps the results already collected.
+  Step 2 goes back to the brands and disconnects first.
+* **Quick Scan:** entering step 3 starts Quick Scan automatically. It reads the vehicle
   information, the OBD2 fault codes (stored, pending, permanent) and, for
   Toyota, every module in the brand file. **Stop** ends it after the current
   step. It only reads: it sends no new kinds of requests. In generic OBD2 mode
@@ -108,8 +129,8 @@ choose **Simulator (no car needed)** and click **Connect**.
 * **Search a code online:** click a code (in **Fault codes** or **Modules**),
   then **Search Google** or **Search YouTube**. Your web browser opens with
   the code and the car's make and model year, for example
-  `P0171 Toyota 2015`. The make and year come from the VIN (for now the
-  program knows Toyota and Lexus VINs). In **Modules**, the brand data gives
+  `P0171 Toyota 2015`. The make and year come from the VIN (the WMI list in
+  `index.json`). In **Modules**, the brand data gives
   the make if the VIN does not. If the make is unknown, the search uses the
   code and its English title. Tick
   **Search in Arabic** to search in Arabic. The VIN itself is never sent.
@@ -148,7 +169,9 @@ py -3.12-32 -m cardiag.probe
 py -3.12-32 run_gui.py
 ```
 
-Pick your cable in **Interface**, keep **Protocol = Auto detect**, click **Connect**.
+Pick the brand. On step 2, pick your cable in **Interface**, keep
+**Protocol = Auto detect**, click **Connect**. Check that the VIN, maker and
+year are right, then click **Continue**.
 
 **If something fails:** each run writes a file in the `logs` folder
 (`logs\session_YYYYMMDD_HHMMSS.log`). Send that file, and say what the car is
@@ -187,10 +210,14 @@ diag/
 │  ├─ data/dtc/glossary_ar.json  fixed Arabic word for each English term
 │  ├─ data/brands/*.json      module addresses, names (ar/en), data identifiers,
 │  │                          each with its source and verified true/false
-│  │                          (index.json: the brand list on the first screen)
+│  │                          (index.json: the brand list on the first screen,
+│  │                          with WMI codes and brand families)
 │  ├─ brand_index.py          brand list, search filter and tile layout
 │  ├─ quickscan.py            Quick Scan: session states, the scan, the
 │  │                          "systems scanned" summary
+│  ├─ vin.py                  typed VIN check, make and year from the VIN,
+│  │                          wrong-brand check
+│  ├─ connect_flow.py         step 2: what it shows, when Continue is allowed
 │  ├─ i18n/                   ar.json, en.json + right-to-left text helpers
 │  ├─ presentation.py         code grouping, value formatting (no window needed)
 │  ├─ report/                 session report: model.py (content), pdf.py (drawing)
@@ -198,7 +225,7 @@ diag/
 │  ├─ websearch.py            search text and Google / YouTube link for a code
 │  ├─ sim/vehicle.py          pretend car for testing at the desk
 │  ├─ gui/                    the window: app.py, home.py (brand screen),
-│  │                          widgets.py, dialogs.py
+│  │                          connect_page.py (step 2), widgets.py, dialogs.py
 │  ├─ probe.py                command-line test tool
 │  └─ applog.py               session log files
 ├─ tests/                     automatic tests (use the simulator)

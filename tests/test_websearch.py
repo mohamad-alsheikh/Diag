@@ -11,7 +11,7 @@ from cardiag.sim.vehicle import SIM_VIN
 
 TOYOTA_VIN = "JTDBR32E7F0123456"    # made up: Toyota WMI, F = 2015
 LEXUS_VIN = "JTHBK1GG3E2123456"     # made up: Lexus WMI, E = 2014
-OTHER_VIN = "WVWZZZ1KZBW123456"     # made up: a WMI not in our table
+OTHER_VIN = "XTAZZZ1KZBW123456"     # made up: a WMI not in our table
 
 
 class VinDecodeTests(unittest.TestCase):
