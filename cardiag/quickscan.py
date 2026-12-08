@@ -223,7 +223,12 @@ def build_summary(info: dict | None, dtcs, obd_error_key: str | None,
     for ecu_id, name, role, _ in ecus:
         label = module_label(ecu_id, name, role, tr).rsplit(" [", 1)[0]
         if dtcs is None:
-            result = SYS_ERROR if obd_error_key else SYS_NOT_SCANNED
+            if obd_error_key == "codes_no_response":
+                result = SYS_NO_ANSWER
+            elif obd_error_key:
+                result = SYS_ERROR
+            else:
+                result = SYS_NOT_SCANNED
             note = tr(f"errors.{obd_error_key}") if obd_error_key and tr.has(
                 f"errors.{obd_error_key}") else ""
             summary.rows.append(SystemRow("obd", ecu_id, label, f"{ecu_id:X}", result, None, note))

@@ -158,6 +158,7 @@ class App:
         # Quick Scan and the session status bar
         self.session = SessionStatus(DISCONNECTED)
         self.quick_running = False
+        self.back_home_after_quick = False
         self.obd_error_key: str | None = None    # why the last OBD2 code read failed
 
         # The brand screen comes first. choice is the picked brand (None for
@@ -385,8 +386,11 @@ class App:
         """Back to the brand screen (button or Esc). Disconnects first."""
         if self.screen != "main" or self.closing:
             return
-        if (self.connecting or self.clear_pending or self.report_busy or self.scan_running
-                or self.quick_running):
+        if self.quick_running:
+            self.back_home_after_quick = True
+            self.stop_scan()
+            return
+        if self.connecting or self.clear_pending or self.report_busy or self.scan_running:
             self._set_status(self.tr("home.back_busy"))
             return
         if self.obd is not None or self.bus is not None:
@@ -1237,6 +1241,9 @@ class App:
             self._set_session(SessionStatus(FAILED, self._error_text(e),
                                             "session.next.failed_scan"))
             self._error(e)
+            if self.back_home_after_quick:
+                self.back_home_after_quick = False
+                self.disconnect(then=lambda _: self._show_home())
 
         self.worker.submit(lambda: run_quick_scan(obd, bus, brand, self._collect_info, stop,
                                                   progress), ok, err)
@@ -1282,6 +1289,11 @@ class App:
                 "session.complete_detail", systems=summary.answered,
                 faults=summary.with_faults, codes=summary.total()))
         self._set_status(self.tr(f"session.state.{outcome}"))
+        if self.back_home_after_quick:
+            self.back_home_after_quick = False
+            self._set_session(status)
+            self.disconnect(then=lambda _: self._show_home())
+            return
         if result.connection_lost:
             # nothing answers any more: release the cable, keep the results
             self.disconnect()

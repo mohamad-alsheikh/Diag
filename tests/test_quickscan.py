@@ -168,7 +168,11 @@ class QuickScanTests(ScanTestBase):
         self.assertTrue(result.connection_lost)
         self.assertEqual(qs.scan_outcome(result), qs.FAILED)
         summary = self.summary(result, self.toyota)
-        self.assertTrue(all(r.result in (qs.SYS_ERROR, qs.SYS_NOT_SCANNED) for r in summary.rows))
+        obd_rows = summary.section("obd")
+        self.assertTrue(obd_rows)
+        self.assertTrue(all(r.result == qs.SYS_NO_ANSWER for r in obd_rows))
+        self.assertTrue(all(r.result == qs.SYS_NOT_SCANNED
+                            for r in summary.section("modules")))
         self.assertEqual(summary.answered, 0)            # nothing replied
         self.assertEqual(summary.total(), 0)
 
@@ -304,6 +308,34 @@ class QuickScanWindowTests(unittest.TestCase):
         self.assertEqual(app.session.detail,
                          app.tr("session.partial.cancelled", codes=app._summary().total()))
         self.assertIsNotNone(app.obd)                   # still connected
+
+    def test_escape_stops_quick_scan_then_disconnects_and_returns_home(self):
+        self.start("toyota")
+        app = self.app
+        captured = {}
+        show_home = app._show_home
+        disconnect = app.disconnect
+
+        def capture_then_show():
+            captured["disconnected"] = app.obd is None and app.bus is None
+            show_home()
+
+        def capture_disconnect(then=None):
+            captured["state"] = app.session.state
+            captured["total"] = app._summary().total()
+            disconnect(then=then)
+
+        app._show_home = capture_then_show
+        app.disconnect = capture_disconnect
+        app.quick_scan()
+        self.wait(lambda: app.session.state == qs.SCANNING and "module" in app.session.detail)
+        app._on_escape()
+        self.assertTrue(app.back_home_after_quick)
+        self.wait(lambda: app.screen == "home")
+        self.assertEqual(captured["state"], qs.PARTIAL)
+        self.assertGreater(captured["total"], 0)       # completed OBD reads are retained
+        self.assertTrue(captured["disconnected"])      # cable closes before navigation
+        self.assertIsNotNone(app.home)
 
     def test_connection_lost(self):
         self.start("toyota")
