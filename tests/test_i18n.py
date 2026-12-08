@@ -45,7 +45,7 @@ class TranslationFileTests(unittest.TestCase):
                 self.assertTrue(text.strip(), f"{lang}:{key} is empty")
 
     def test_arabic_file_is_arabic(self):
-        for key in ("app.title", "codes.read", "clear.intro", "report.title"):
+        for key in ("app.title", "codes.read", "clear.intro", "report.title_generic"):
             self.assertTrue(has_arabic(self.ar[key]), key)
 
     def test_every_key_used_in_code_exists(self):

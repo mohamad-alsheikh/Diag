@@ -15,6 +15,9 @@ from ..transport import OBD_11BIT, OBD_29BIT, Addressing, CanBus, EcuResponse, I
 from .dtc import Dtc, parse_dtc_response
 from .pids import PIDS, SUPPORT_PIDS, parse_support_bitmap
 
+ODOMETER_PID = 0xA6
+MAX_ODOMETER_KM = 10_000_000       # a larger value is a bad reply, not a reading
+
 log = logging.getLogger("cardiag.obd")
 
 
@@ -161,6 +164,16 @@ class ObdClient:
                         parse_support_bitmap(base, r.data[2:6]))
         self.supported = result
         return result
+
+    def read_odometer(self) -> float | None:
+        """Odometer in km (Mode 01 PID A6), from the first module that says it
+        supports that PID; None if none does. Read only. Needs read_supported_pids()
+        first. Brand-specific odometer reading is not done here."""
+        for ecu in sorted(e for e, pids in self.supported.items() if ODOMETER_PID in pids):
+            value = self.read_pids([ODOMETER_PID], ecu=ecu).get(ODOMETER_PID)
+            if isinstance(value, (int, float)) and 0 <= value < MAX_ODOMETER_KM:
+                return value
+        return None
 
     def read_vin(self) -> str | None:
         iso = self._require()
