@@ -1341,10 +1341,7 @@ class App:
             except Exception as e:
                 log.warning("Reading %s failed: %s", key, e)
                 info[key] = None
-        try:
-            info["mil"] = obd.read_pids([0x01]).get(0x01)
-        except Exception:
-            info["mil"] = None
+        info.update(App._read_mil(obd))
         info["ecus"] = [(e, obd.ecu_names.get(e), obd.ecu_role(e), len(obd.supported.get(e, ())))
                         for e in obd.ecus]
         return info
@@ -1466,10 +1463,27 @@ class App:
         self.stop_live()
         self._set_status(self.tr("status.reading_codes"))
         obd = self.obd
-        self.worker.submit(lambda: obd.read_dtcs(), self._codes_read, self._error)
 
-    def _codes_read(self, dtcs):
+        def work():
+            dtcs = obd.read_dtcs()
+            return dtcs, self._read_mil(obd)
+        self.worker.submit(work, self._codes_read, self._error)
+
+    @staticmethod
+    def _read_mil(obd: ObdClient) -> dict:
+        """The check-engine light (PID 01 of the engine unit), as info keys.
+        Read again with the codes, so a clear turns the Auto scan symbol off."""
+        try:
+            return {"mil": obd.read_pids([0x01]).get(0x01), "mil_ecu": obd.engine_ecu}
+        except Exception as e:
+            log.warning("Reading the warning light failed: %s", e)
+            return {"mil": None, "mil_ecu": None}
+
+    def _codes_read(self, got):
+        dtcs, mil = got
         self.dtcs, self.obd_error_key = dtcs, None
+        if self.info is not None:
+            self.info.update(mil)
         self._show_summary()
         self._set_status(self.tr("status.codes_read", count=len(dtcs)))
 
@@ -1563,10 +1577,13 @@ class App:
         self._set_status(tr("status.clearing"))
         bus, brand = self.bus, self.brand
 
-        def ok(result):
+        def ok(got):
+            result, mil = got
             self._finish_clear()
             if self.obd is not obd:
                 return
+            if mil is not None and self.info is not None:
+                self.info.update(mil)
             if plan.obd:
                 if result.dtcs is not None:
                     self.dtcs, self.obd_error_key = result.dtcs, None
@@ -1580,8 +1597,11 @@ class App:
             self._set_status(tr("erase.done", codes=after.total()))
             dialogs.message(self.root, tr, title, quick_erase_result_body(
                 result, after, tr, self.module_label, lambda o: clear_result_text(o, tr)))
-        self.worker.submit(lambda: run_quick_erase(obd, bus, brand, plan, confirmed=True),
-                           ok, self._clear_failed)
+        def work():
+            result = run_quick_erase(obd, bus, brand, plan, confirmed=True)
+            # Mode 04 turns the warning light off: read it again
+            return result, (self._read_mil(obd) if plan.obd else None)
+        self.worker.submit(work, ok, self._clear_failed)
 
     # ================================================================== Quick Scan
     def quick_scan(self):

@@ -315,11 +315,9 @@ class ConnectStepWindowTests(unittest.TestCase):
         self.assertEqual(page.fields["vin"].get(), SIM_VIN)
         self.assertEqual(page.fields["make"].get(), "Toyota")
         self.assertEqual(page.fields["year"].get(), "2002")
-        # the warning light and confirmed codes, read on Connect
-        from cardiag.presentation import mil_text
-        self.assertIsNotNone(self.app.info.get("mil"))
-        self.assertEqual(page.fields["mil"].get(), mil_text(self.app.info["mil"], self.app.tr))
-        self.assertNotIn(page.fields["mil"].get(), ("-", self.app.T("vehicle.not_reported")))
+        # the warning light is read on Connect but shown on Auto scan, not here
+        self.assertTrue(self.app.info["mil"].mil_on)
+        self.assertNotIn("mil", page.fields)
         self.assertIn("12.", self.app.batt_var.get())
         self.assertEqual(str(page.continue_btn["state"]), "normal")
         self.assertEqual(self.app.dtcs, None)                   # nothing read on step 2

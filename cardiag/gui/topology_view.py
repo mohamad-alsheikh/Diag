@@ -12,6 +12,7 @@ from tkinter import ttk
 from ..i18n import Translator
 from ..quickscan import ScanSummary
 from ..topology import COLORS, LEGEND, ROOT_COLORS, Layout, layout
+from . import mil_icon
 
 BG = "#f6f8fb"
 LINE = "#94a3b8"
@@ -103,6 +104,11 @@ class TopologyView(ttk.Frame):
                               outline=border, width=2, tags=("node", n.key))
                 c.create_text(bx, n.y, text=n.badge, font=FONT_BOLD, fill=border,
                               tags=("node", n.key))
+            row = self.summary.row(n.key)
+            if row is not None and row.mil_on:
+                # the check-engine symbol on the corner away from the badge
+                mx = (n.x + n.w - mil_icon.BADGE_W - 6) if self.tr.rtl else n.x + 6
+                mil_icon.draw(c, mx, n.y - mil_icon.BADGE_H // 2, tags=("node", n.key, "mil"))
         c.configure(scrollregion=(0, 0, lay.width, lay.height))
 
     # ------------------------------------------------------------------ mouse

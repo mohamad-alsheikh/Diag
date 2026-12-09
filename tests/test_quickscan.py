@@ -105,6 +105,8 @@ class QuickScanTests(ScanTestBase):
         # engine: P0301 + P0171 stored, P0420 pending, P0301 permanent
         self.assertEqual((rows[0x7E8].result, rows[0x7E8].count), (qs.SYS_FAULTS, 4))
         self.assertEqual((rows[0x7E9].result, rows[0x7E9].count), (qs.SYS_FAULTS, 1))
+        # the engine's warning light is on: only the engine row carries it
+        self.assertEqual([r.target for r in summary.rows if r.mil_on], [0x7E8])
 
     def test_toyota_scan_success(self):
         steps = []
@@ -384,3 +386,30 @@ class QuickScanWindowTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WarningLightTests(unittest.TestCase):
+    """The check-engine light goes on the unit that reported it, and only
+    when it is on (quickscan.build_summary)."""
+
+    def rows(self, info):
+        tr = Translator("en")
+        summary = qs.build_summary(info, [], None, None, None, tr)
+        return {r.target: r.mil_on for r in summary.rows}
+
+    def test_light_on_marks_the_engine_unit(self):
+        from cardiag.obd.pids import MonitorStatus
+        ecus = [(0x7E8, None, "engine", 10), (0x7E9, None, "transmission", 4)]
+        self.assertEqual(self.rows({"ecus": ecus, "mil": MonitorStatus(True, 2),
+                                    "mil_ecu": 0x7E8}), {0x7E8: True, 0x7E9: False})
+        # without the address, the unit with the engine role
+        self.assertEqual(self.rows({"ecus": ecus, "mil": MonitorStatus(True, 1)}),
+                         {0x7E8: True, 0x7E9: False})
+
+    def test_light_off_or_unknown_marks_nothing(self):
+        from cardiag.obd.pids import MonitorStatus
+        ecus = [(0x7E8, None, "engine", 10)]
+        self.assertEqual(self.rows({"ecus": ecus, "mil": MonitorStatus(False, 1),
+                                    "mil_ecu": 0x7E8}), {0x7E8: False})
+        self.assertEqual(self.rows({"ecus": ecus, "mil": None}), {0x7E8: False})
+        self.assertEqual(self.rows({"ecus": ecus}), {0x7E8: False})

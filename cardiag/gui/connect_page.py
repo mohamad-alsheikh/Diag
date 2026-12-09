@@ -14,7 +14,7 @@ from tkinter import ttk
 from ..connect_flow import ERROR, INFO, OK, STEPS, WARN, StepView, step_view
 from ..i18n import LANGUAGES
 from ..obd import PROTOCOLS
-from ..presentation import ident_engine_text, ident_source_text, mil_text
+from ..presentation import ident_engine_text, ident_source_text
 from ..vehicle_ident import PENDING
 from ..vin import normalize_vin, vin_error
 from .widgets import MUTED
@@ -146,7 +146,7 @@ class ConnectPage:
         # two columns of four rows (mirrored in Arabic), so the page stays
         # short enough for the smallest window
         self.fields = {}
-        columns = (("vin", "make", "year", "model"), ("engine", "mil", "source", "ident"))
+        columns = (("vin", "make", "year", "model"), ("engine", "source", "ident"))
         for c, keys in enumerate(columns):
             key_col, val_col = (3 - 2 * c, 2 - 2 * c) if rtl else (2 * c, 2 * c + 1)
             for row, key in enumerate(keys):
@@ -242,10 +242,6 @@ class ConnectPage:
         can_edit = bool(view.vin) and app.ident_state != PENDING and not busy
         self.vehicle_btn.configure(text=T("ident.edit" if ident else "ident.choose"),
                                    state="normal" if can_edit else "disabled")
-        # the warning light and confirmed codes (OBD2 PID 01), read on Connect
-        mil = app.info.get("mil") if connected else None
-        self.fields["mil"].set(U(mil_text(mil, app.tr)) if mil is not None
-                               else (T("vehicle.not_reported") if connected else "-"))
         self.fields["source"].set(T(f"connect.src_{view.source}") if view.source else "-")
 
         if view.message_key:

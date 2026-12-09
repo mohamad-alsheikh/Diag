@@ -236,7 +236,6 @@
   "connect.f_year": "Model year:",
   "connect.f_model": "Model:",
   "connect.f_engine": "Engine:",
-  "connect.f_mil": "Warning light:",
   "connect.f_source": "VIN from:",
   "connect.f_ident": "Model info from:",
   "connect.src_car": "Read from the car",

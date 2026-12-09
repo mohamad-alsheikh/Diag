@@ -111,9 +111,8 @@ click **Connect**, then **Continue**.
     (it turns blue when it is the next step): the car's details show after
     that. If the car does not give the VIN, type it by hand: 17 letters and
     numbers, never I, O or Q.
-  * The page then shows the VIN, the manufacturer and model year from the VIN,
-    and the **Warning light** (on or off, and how many confirmed codes the
-    car reports), read when it connects.
+  * The page then shows the VIN and the manufacturer and model year from the
+    VIN.
   * **Model and engine** come from the NHTSA database on this computer (see
     1c). "Model info from" says where they came from, or why they are missing
     (not installed, or the VIN is not in NHTSA's data, for example a car made
@@ -187,6 +186,10 @@ click **Connect**, then **Continue**.
     first, then the result and the number of codes. The total number of
     codes and the scan progress are at the top right.
     "No answer" does not mean the car has no such system.
+  * A **yellow engine symbol** next to the engine control unit (in both
+    views) means its check-engine light is on. The engine unit decides this
+    itself, from its own codes; we read it (OBD2 PID 01) on Connect and again
+    after codes are read or cleared, so a clear makes it go away.
   * The lines in Topology only show that each system is reached through the
     OBD connector. They are not the car's real buses (CAN, K-CAN, ...): that
     needs per-model data we have not checked yet.
@@ -369,7 +372,8 @@ diag/
 │  │                          autoscan_page.py and topology_view.py (step 3
 │  │                          Auto scan), units_page.py (Control units: tiles
 │  │                          and one unit's page), status_icons.py (battery, VCI and
-│  │                          internet icons), report_form.py (report details
+│  │                          internet icons), mil_icon.py (yellow check-engine
+│  │                          symbol), report_form.py (report details
 │  │                          window), vehicle_form.py (model and engine
 │  │                          window), widgets.py, dialogs.py
 │  ├─ probe.py                command-line test tool

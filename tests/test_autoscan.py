@@ -371,6 +371,23 @@ class AutoScanWindowTests(unittest.TestCase):
         self.assertEqual(page.topology_frame.winfo_manager(), "")
         engine = summary.rows[0]
         self.assertEqual(page.tree.get_children()[0], engine.key)
+        # the yellow check-engine symbol: only on the engine unit, in both views
+        self.assertEqual([r.key for r in summary.rows if r.mil_on], [engine.key])
+        self.assertEqual(page.mil_key, engine.key)
+        self.root.update()
+        page._place_mil()
+        x, y, w, h = page.tree.bbox(engine.key, "name")
+        self.assertEqual(page.mil_label.winfo_manager(), "place")
+        self.assertTrue(y <= int(page.mil_label.place_info()["y"]) < y + h)
+        page.show_view("topology")
+        self.root.update()
+        marks = page.topology.canvas.find_withtag("mil")
+        self.assertTrue(marks)
+        node = page.topology.layout.node(engine.key)
+        mx = page.topology.canvas.bbox("mil")[0]
+        self.assertTrue(node.x - 2 <= mx <= node.x + node.w)
+        page.show_view("list")
+        self.root.update()
         self.assertEqual(page.tree["displaycolumns"][0], "name")   # the unit's name first
         page.tree.selection_set(engine.key)
         self.root.update()
@@ -434,6 +451,11 @@ class AutoScanWindowTests(unittest.TestCase):
         self.assertIn(("heading", app.tr("erase.left_title")), result)
         self.assertEqual(app.status_text, app.tr("erase.done", codes=after))
         self.assertEqual(app.autoscan.total_var.get(), app.T("autoscan.dtcs", count=after))
+        # the clear turned the warning light off: no yellow symbol any more
+        self.assertFalse(app.info["mil"].mil_on)
+        self.assertFalse(any(r.mil_on for r in app._summary().rows))
+        self.assertIsNone(app.autoscan.mil_key)
+        self.assertFalse(app.autoscan.topology.canvas.find_withtag("mil"))
 
     def test_quick_erase_cancelled_or_low_battery(self):
         app = self.open()

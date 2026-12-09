@@ -8,6 +8,9 @@ There is ONE list: a unit that answers OBD2 and the module scan (e.g. the
 engine ECU) is one row with its codes merged (quickscan.build_summary). The
 report uses the same rows, so the counts always match.
 
+When the engine unit's check-engine light is on, a yellow engine symbol
+sits next to its name in both views (gui/mil_icon.py).
+
 Top right: the total number of fault codes and the scan progress. In
 Topology a click selects a box and a double-click (or Enter System) opens
 it; in the List one click opens it. A unit opens on the Control units page
@@ -21,6 +24,7 @@ from tkinter import font as tkfont
 from tkinter import ttk
 
 from ..quickscan import SYS_ERROR, SYS_FAULTS, SYS_OK, ScanSummary, SystemRow
+from . import mil_icon
 from .topology_view import TopologyView
 from .widgets import MUTED
 
@@ -100,6 +104,15 @@ class AutoScanPage(ttk.Frame):
         t.bind("<ButtonRelease-1>", self._tree_click)
         t.bind("<Return>", lambda e: self.open_unit(self.selected()))
 
+        # the check-engine symbol: a table row cannot hold a picture, so a
+        # small label sits on the row, next to the unit's name
+        self.mil_key: str | None = None
+        self.mil_image = mil_icon.photo(t)
+        self.mil_label = tk.Label(t, image=self.mil_image, bd=0, cursor="hand2")
+        self.mil_label.bind("<Button-1>", lambda e: self.open_unit(self.mil_key))
+        t.bind("<Configure>", lambda e: self._place_mil(), add="+")
+        t.bind("<ButtonRelease-1>", lambda e: self.after_idle(self._place_mil), add="+")
+
         self._switch()
 
     # ------------------------------------------------------------------ views
@@ -113,6 +126,8 @@ class AutoScanPage(ttk.Frame):
             self.topology_frame.pack_forget()
             self.list_frame.pack(fill="both", expand=True)
             self._set_hint(tr.ui(tr("autoscan.hint_list")))
+            # the rows have their places only once the list is drawn
+            self.after(50, self._place_mil)
         else:
             self.list_frame.pack_forget()
             self.topology_frame.pack(fill="both", expand=True)
@@ -152,11 +167,33 @@ class AutoScanPage(ttk.Frame):
             tree.insert("", "end", iid=r.key, tags=tuple(tags),
                         values=app._row(r.name, f"{mark}  {text}", count, r.address))
             self.rows[r.key] = r
+        self.mil_key = next((r.key for r in summary.rows if r.mil_on), None)
+        self.after_idle(self._place_mil)
         self.topology.show(summary, {})
         self.total_var.set(tr.ui(tr("autoscan.dtcs", count=summary.total())) if scanned
                            else tr.ui(tr("summary.not_scanned_yet")))
         self.total_label.configure(foreground=WARNING_RED if summary.total() else "")
         self.select(keep if keep in self.rows else None)
+
+    def _place_mil(self):
+        """Put the check-engine symbol just after the engine unit's name
+        (before it, on the left of the text, in Arabic)."""
+        tree, key = self.tree, self.mil_key
+        box = tree.bbox(key, "name") if key and tree.exists(key) else ""
+        if not box:
+            self.mil_label.place_forget()
+            return
+        x, y, w, h = box
+        bold = SYS_FAULTS in tree.item(key, "tags")
+        text = tkfont.Font(font=ROW_FONT_BOLD if bold else ROW_FONT).measure(
+            tree.set(key, "name"))
+        gap = 12
+        if self.tr.rtl:
+            left = max(x + 2, x + w - 6 - text - gap - mil_icon.BADGE_W)
+        else:
+            left = min(x + w - mil_icon.BADGE_W - 2, x + 6 + text + gap)
+        self.mil_label.place(x=left, y=y + (h - mil_icon.BADGE_H) // 2)
+        self.mil_label.lift()
 
     def set_progress(self, fraction: float | None):
         """0..1 while scanning; None hides the number (nothing scanned yet)."""

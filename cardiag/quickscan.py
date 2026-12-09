@@ -22,6 +22,7 @@ from .diag import scan_modules as run_module_scan
 from .i18n import Translator
 from .obd import ObdClient, ObdCommunicationError, ObdError
 from .obd.dtc import Dtc
+from .obd.pids import MonitorStatus
 from .presentation import KIND_ORDER, module_label, module_status_text
 
 log = logging.getLogger("cardiag.quickscan")
@@ -227,6 +228,7 @@ class SystemRow:
     codes: list = field(default_factory=list)   # merged codes, no duplicates
     obd_count: int | None = None     # codes seen through OBD2 (None: not read / no OBD2)
     module_count: int | None = None  # codes seen by the module scan
+    mil_on: bool = False             # its check-engine light is on (OBD2 PID 01)
 
     @property
     def key(self) -> str:
@@ -338,4 +340,22 @@ def build_summary(info: dict | None, dtcs, obd_error_key: str | None,
                                       m_result, m_n, m_note, m_answered, module_uid=m.uid,
                                       codes=merge_codes(m_codes, ecu_id=m.uid),
                                       module_count=m_n))
+    mil_ecu = _mil_ecu(info)
+    if mil_ecu is not None:
+        for row in summary.rows:
+            if row.obd_ecu == mil_ecu:
+                row.mil_on = True
     return summary
+
+
+def _mil_ecu(info: dict | None) -> int | None:
+    """The OBD2 address of the unit whose check-engine light is on, or None.
+    The light comes from the engine unit's PID 01 (read on Connect and by
+    Quick Scan): the unit itself decides which faults turn it on."""
+    info = info or {}
+    status = info.get("mil")
+    if not isinstance(status, MonitorStatus) or not status.mil_on:
+        return None
+    if info.get("mil_ecu") is not None:
+        return info["mil_ecu"]
+    return next((e for e, _, role, _ in info.get("ecus") or () if role == "engine"), None)
