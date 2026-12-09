@@ -31,7 +31,6 @@ class StepView:
     message_key: str | None
     level: str
     can_continue: bool
-    offer_skip: bool            # show "Continue without VIN"
     manual_allowed: bool        # the car did not give a VIN, so one may be typed
 
 
@@ -53,29 +52,23 @@ def step_view(connected: bool, car_vin: str | None, manual_vin: str | None, choi
 
     if check == MISMATCH:
         return StepView(**common, message_key="connect.wrong_brand", level=ERROR,
-                        can_continue=False, offer_skip=False)
+                        can_continue=False)
     if not connected:
         return StepView(**common, message_key="connect.need_connection", level=INFO,
-                        can_continue=False, offer_skip=False)
+                        can_continue=False)
     if vin is None:
         if not vin_read:
             return StepView(**common, message_key="connect.reading_vin", level=INFO,
-                            can_continue=False, offer_skip=False)
+                            can_continue=False)
         if not vin_tried:
             return StepView(**common, message_key="connect.read_vin_next", level=INFO,
-                            can_continue=False, offer_skip=True)
+                            can_continue=False)
         return StepView(**common, message_key="connect.no_vin", level=WARN,
-                        can_continue=False, offer_skip=True)
+                        can_continue=False)
     key, level = {
         MATCH: ("connect.brand_ok", OK),
         UNKNOWN: ("connect.brand_unknown", WARN),
         NO_BRAND: ("connect.generic_ok", OK),
     }[check]
-    return StepView(**common, message_key=key, level=level, can_continue=True,
-                    offer_skip=False)
+    return StepView(**common, message_key=key, level=level, can_continue=True)
 
-
-def ecu_names_text(info: dict) -> str | None:
-    """Names the modules reported (Mode 09 PID 0A), e.g. 'ECM EngineControl'."""
-    names = [name for _, name, _, _ in info.get("ecus", []) if name]
-    return ", ".join(dict.fromkeys(names)) or None

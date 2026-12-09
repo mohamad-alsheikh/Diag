@@ -112,7 +112,8 @@ click **Connect**, then **Continue**.
     that. If the car does not give the VIN, type it by hand: 17 letters and
     numbers, never I, O or Q.
   * The page then shows the VIN, the manufacturer and model year from the VIN,
-    and the module (ECU) name if the car reports one.
+    and the **Warning light** (on or off, and how many confirmed codes the
+    car reports), read when it connects.
   * **Model and engine** come from the NHTSA database on this computer (see
     1c). "Model info from" says where they came from, or why they are missing
     (not installed, or the VIN is not in NHTSA's data, for example a car made
@@ -140,7 +141,7 @@ click **Connect**, then **Continue**.
     Chery/Jetour/Exeed and Haval/GWM/Tank, which share codes). If the maker is
     not in our list, you may continue after checking the car yourself. The
     WMI lists are in `index.json`; they are not yet checked on real cars.
-  * No VIN at all? **Continue without VIN** goes on after a warning.
+  * There is no way on without a VIN: if the car does not give it, type it.
   * **Continue** opens step 3. The connection stays open.
 * **Step 3 layout:** a menu on the side (on the right in Arabic) with
   **Auto scan**, **Control units**, **Live data** and **Report** (and the

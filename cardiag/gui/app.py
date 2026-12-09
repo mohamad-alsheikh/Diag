@@ -691,29 +691,21 @@ class App:
         if self.connect_page:
             self.connect_page.refresh()
 
-    def continue_to_main(self, skip_vin: bool = False):
-        """Step 2 -> step 3. Needs a connection and a VIN that is not of
-        another brand; skip_vin is "Continue without VIN" after its warning."""
+    def continue_to_main(self):
+        """Step 2 -> step 3. Needs a connection and a VIN (read or typed)
+        that is not of another brand. There is no way on without a VIN."""
         if self.screen != "connect" or not self.connect_page:
             return
         view = self.connect_page.refresh()
         if self.connecting or self.vin_reading:
             return
-        if not (view.can_continue or (skip_vin and view.offer_skip)):
+        if not view.can_continue:
             return
-        log.info("Step 3 opened (%s)", "without VIN" if skip_vin else f"VIN check: {view.check}")
+        log.info("Step 3 opened (VIN check: %s)", view.check)
         self.screen = "main"
         self._build_ui()
         self._set_status(self.tr("status.connected", protocol=self.info.get("protocol", "-")))
         self.quick_scan()
-
-    def continue_without_vin(self):
-        if not self.connect_page or not self.connect_page.refresh().offer_skip:
-            return
-        if dialogs.ask_yes_no(self.root, self.tr, self.tr("connect.skip_title"),
-                              self.tr("connect.skip_text", brand=self._brand_label()),
-                              icon="warning", default=False):
-            self.continue_to_main(skip_vin=True)
 
     def vehicle_vin(self) -> str | None:
         """The VIN in use: read from the car, else the one typed on step 2."""

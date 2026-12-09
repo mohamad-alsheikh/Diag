@@ -150,13 +150,11 @@ class StepViewTests(unittest.TestCase):
         v = cf.step_view(True, TOYOTA_VIN, None, self.toyota)
         self.assertTrue(v.can_continue)
         self.assertEqual((v.check, v.source, v.make, v.year), (V.MATCH, "car", "Toyota", 2002))
-        self.assertFalse(v.offer_skip)
         self.assertFalse(v.manual_allowed)
 
     def test_wrong_brand_blocks(self):
         v = cf.step_view(True, TOYOTA_VIN, None, brand("nissan"))
         self.assertFalse(v.can_continue)
-        self.assertFalse(v.offer_skip)
         self.assertEqual((v.message_key, v.level), ("connect.wrong_brand", cf.ERROR))
         # a typed VIN cannot hide the car's own VIN
         v = cf.step_view(True, TOYOTA_VIN, NISSAN_VIN, brand("nissan"))
@@ -165,11 +163,9 @@ class StepViewTests(unittest.TestCase):
     def test_no_vin_from_car(self):
         v = cf.step_view(True, None, None, self.toyota, vin_read=False)
         self.assertEqual(v.message_key, "connect.reading_vin")
-        self.assertFalse(v.offer_skip)
         v = cf.step_view(True, None, None, self.toyota)
         self.assertEqual(v.message_key, "connect.no_vin")
         self.assertFalse(v.can_continue)
-        self.assertTrue(v.offer_skip)
         self.assertTrue(v.manual_allowed)
 
     def test_vin_not_read_yet(self):
@@ -177,7 +173,6 @@ class StepViewTests(unittest.TestCase):
         v = cf.step_view(True, None, None, brand("kia"), vin_tried=False)
         self.assertEqual(v.message_key, "connect.read_vin_next")
         self.assertFalse(v.can_continue)
-        self.assertTrue(v.offer_skip)
         self.assertTrue(v.manual_allowed)
         v = cf.step_view(True, None, None, brand("kia"), vin_read=False, vin_tried=False)
         self.assertEqual(v.message_key, "connect.reading_vin")
@@ -189,7 +184,6 @@ class StepViewTests(unittest.TestCase):
         self.assertEqual(v.message_key, "connect.wrong_brand")
         v = cf.step_view(True, None, NISSAN_VIN, self.toyota)
         self.assertFalse(v.can_continue)
-        self.assertFalse(v.offer_skip)
 
     def test_unknown_make_and_generic(self):
         v = cf.step_view(True, UNKNOWN_VIN, None, self.toyota)
@@ -198,12 +192,6 @@ class StepViewTests(unittest.TestCase):
         v = cf.step_view(True, NISSAN_VIN, None, None)
         self.assertEqual((v.check, v.message_key, v.can_continue),
                          (V.NO_BRAND, "connect.generic_ok", True))
-
-    def test_ecu_names(self):
-        info = {"ecus": [(0x7E8, "ECM EngineControl", "engine", 3), (0x7E9, None, None, 0),
-                         (0x7EA, "ECM EngineControl", None, 0)]}
-        self.assertEqual(cf.ecu_names_text(info), "ECM EngineControl")
-        self.assertIsNone(cf.ecu_names_text({}))
 
 
 class ConnectStepWindowTests(unittest.TestCase):
@@ -281,7 +269,7 @@ class ConnectStepWindowTests(unittest.TestCase):
             self.assertEqual(str(page.read_vin_btn["state"]), "normal")
             self.assertEqual(str(page.read_vin_btn["style"]), "Accent.TButton")
             self.assertEqual(str(page.continue_btn["state"]), "disabled")
-            self.assertTrue(page.skip_btn.winfo_manager())       # can still go on without
+            self.assertFalse(hasattr(page, "skip_btn"))          # no way on without a VIN
             self.assertEqual(str(page.vin_entry["state"]), "normal")  # or type it
             page.read_vin_btn.invoke()                           # the technician clicks
             self.wait(lambda: not app.vin_reading)
@@ -327,7 +315,11 @@ class ConnectStepWindowTests(unittest.TestCase):
         self.assertEqual(page.fields["vin"].get(), SIM_VIN)
         self.assertEqual(page.fields["make"].get(), "Toyota")
         self.assertEqual(page.fields["year"].get(), "2002")
-        self.assertNotEqual(page.fields["ecu"].get(), "-")
+        # the warning light and confirmed codes, read on Connect
+        from cardiag.presentation import mil_text
+        self.assertIsNotNone(self.app.info.get("mil"))
+        self.assertEqual(page.fields["mil"].get(), mil_text(self.app.info["mil"], self.app.tr))
+        self.assertNotIn(page.fields["mil"].get(), ("-", self.app.T("vehicle.not_reported")))
         self.assertIn("12.", self.app.batt_var.get())
         self.assertEqual(str(page.continue_btn["state"]), "normal")
         self.assertEqual(self.app.dtcs, None)                   # nothing read on step 2
@@ -430,25 +422,23 @@ class ConnectStepWindowTests(unittest.TestCase):
         page = self.page()
         self.assertEqual(page.view.check, V.MISMATCH)
         self.assertEqual(str(page.continue_btn["state"]), "disabled")
-        self.assertFalse(page.skip_btn.winfo_ismapped())
         text = page.message["text"]
         self.assertIn("This car is not a Nissan. Go back and choose the right brand.", text)
         self.assertIn("Toyota", text)
         self.app.continue_to_main()
         self.assertEqual(self.app.screen, "connect")
-        self.app.continue_without_vin()
-        self.assertEqual(self.app.screen, "connect")
         # typing another VIN is not possible while the car's VIN is known
         self.assertEqual(str(page.vin_entry["state"]), "disabled")
 
-    def test_no_vin_typed_vin_and_skip(self):
+    def test_no_vin_means_typing_it(self):
         self.choose("toyota")
         with patch.object(self.app_mod.ObdClient, "read_vin", return_value=None):
             self.connect()
         page = self.page()
         self.assertEqual(page.view.message_key, "connect.no_vin")
-        self.assertTrue(page.skip_btn.winfo_manager())
         self.assertEqual(str(page.continue_btn["state"]), "disabled")
+        self.app.continue_to_main()                             # no way on without a VIN
+        self.assertEqual(self.app.screen, "connect")
         # a bad typed VIN shows why, and changes nothing
         page.vin_entry_var.set("JTDBR32E7O0123456")
         page.use_typed_vin()
@@ -462,18 +452,10 @@ class ConnectStepWindowTests(unittest.TestCase):
         page.use_typed_vin()
         self.assertEqual(page.view.check, V.MISMATCH)
         self.assertEqual(str(page.continue_btn["state"]), "disabled")
-        # "Continue without VIN" asks first; saying no stays on step 2
-        page.vin_entry_var.set("")
-        self.app.manual_vin = None
-        page.refresh()
-        with patch.object(self.app_mod.dialogs, "ask_yes_no", return_value=False) as ask:
-            self.app.continue_without_vin()
-        ask.assert_called_once()
-        self.assertEqual(self.app.screen, "connect")
-        with patch.object(self.app_mod.dialogs, "ask_yes_no", return_value=True):
-            self.app.continue_without_vin()
-        self.assertEqual(self.app.screen, "main")
-        self.assertEqual(self.app.info_vars["vin"].get(), self.app.T("vehicle.not_reported"))
+        # a good typed VIN of the brand lets the technician go on
+        page.vin_entry_var.set(LEXUS_VIN)
+        page.use_typed_vin()
+        self.assertEqual(str(page.continue_btn["state"]), "normal")
 
     def test_typed_vin_is_used_on_step_three(self):
         self.choose("toyota")
