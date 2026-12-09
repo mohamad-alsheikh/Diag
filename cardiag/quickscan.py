@@ -340,7 +340,8 @@ def build_summary(info: dict | None, dtcs, obd_error_key: str | None,
                                       m_result, m_n, m_note, m_answered, module_uid=m.uid,
                                       codes=merge_codes(m_codes, ecu_id=m.uid),
                                       module_count=m_n))
-    mil_ecu = _mil_ecu(info)
+    # only after the codes were read: before a scan nothing is shown
+    mil_ecu = _mil_ecu(info) if dtcs is not None else None
     if mil_ecu is not None:
         for row in summary.rows:
             if row.obd_ecu == mil_ecu:

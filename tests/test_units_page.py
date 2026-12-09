@@ -110,6 +110,7 @@ class UnitsPageWindowTests(unittest.TestCase):
     tearDown = base.AutoScanWindowTests.tearDown
     wait = base.AutoScanWindowTests.wait
     open = base.AutoScanWindowTests.open
+    check_before_scan = base.AutoScanWindowTests.check_before_scan
 
     def unit(self, role):
         app = self.app

@@ -62,11 +62,12 @@ class AutoScanPage(ttk.Frame):
         self.progress = ttk.Progressbar(head, length=150, maximum=1.0, mode="determinate")
         self.progress.pack(side=e, padx=(8, 0) if not tr.rtl else (0, 8))
         self.percent = tk.StringVar(value="")
-        ttk.Label(head, textvariable=self.percent, font=FONT, width=5,
-                  anchor="center").pack(side=e)
+        # shown only while there is a number, so "Not scanned yet" sits by the bar
+        self.percent_label = ttk.Label(head, textvariable=self.percent, font=FONT, width=5,
+                                       anchor="center")      # packed by set_progress
         self.total_var = tk.StringVar(value="")
         self.total_label = ttk.Label(head, textvariable=self.total_var, font=FONT_BOLD)
-        self.total_label.pack(side=e, padx=10)
+        self.total_label.pack(side=e, padx=(10, 4) if not tr.rtl else (4, 10))
 
         # the hint shares the row with the view buttons: the units get the height
         self.hint_var = tk.StringVar()
@@ -199,6 +200,10 @@ class AutoScanPage(ttk.Frame):
         """0..1 while scanning; None hides the number (nothing scanned yet)."""
         self.progress["value"] = fraction or 0.0
         self.percent.set("" if fraction is None else f"{round(fraction * 100)}%")
+        if fraction is None:
+            self.percent_label.pack_forget()
+        elif not self.percent_label.winfo_manager():
+            self.percent_label.pack(side=self.app.end, before=self.total_label)
 
     # ------------------------------------------------------------------ one unit
     def open_unit(self, key: str | None):

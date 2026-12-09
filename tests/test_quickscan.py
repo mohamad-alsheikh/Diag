@@ -413,3 +413,10 @@ class WarningLightTests(unittest.TestCase):
                                     "mil_ecu": 0x7E8}), {0x7E8: False})
         self.assertEqual(self.rows({"ecus": ecus, "mil": None}), {0x7E8: False})
         self.assertEqual(self.rows({"ecus": ecus}), {0x7E8: False})
+
+    def test_no_symbol_before_the_codes_are_read(self):
+        from cardiag.obd.pids import MonitorStatus
+        info = {"ecus": [(0x7E8, None, "engine", 10)], "mil": MonitorStatus(True, 2),
+                "mil_ecu": 0x7E8}
+        summary = qs.build_summary(info, None, None, None, None, Translator("en"))
+        self.assertFalse(any(r.mil_on for r in summary.rows))

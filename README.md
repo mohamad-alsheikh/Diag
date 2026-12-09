@@ -191,8 +191,8 @@ click **Connect**, then **Continue**.
     "No answer" does not mean the car has no such system.
   * A **yellow engine symbol** next to the engine control unit (in both
     views) means its check-engine light is on. The engine unit decides this
-    itself, from its own codes; we read it (OBD2 PID 01) on Connect and again
-    after codes are read or cleared, so a clear makes it go away.
+    itself, from its own codes; we read it (OBD2 PID 01). It shows only after
+    a Fault Scan, and a clear makes it go away.
   * The lines in Topology only show that each system is reached through the
     OBD connector. They are not the car's real buses (CAN, K-CAN, ...): that
     needs per-model data we have not checked yet.
@@ -252,7 +252,8 @@ click **Connect**, then **Continue**.
   and max. Choose one or two values under the table to draw them on the graph
   (last 60 seconds). The cycle interval is 0.2 s minimum by default; if a
   vehicle rejects a multi-PID reply, the app falls back to single-PID requests.
-* **Report** (menu or bottom button) writes a PDF diagnostic report, titled with the brand you
+* **Report** (menu or bottom button) works after a Fault Scan. It writes a
+  PDF diagnostic report, titled with the brand you
   picked (for example "Toyota Vehicle Diagnostic Report"). In order it shows:
   vehicle information (make, year, model, engine, VIN, odometer, license
   plate; model and engine from the NHTSA database or entered by the

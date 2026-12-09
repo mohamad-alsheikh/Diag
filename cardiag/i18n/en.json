@@ -437,7 +437,7 @@
   "report.file_type": "PDF report",
   "report.saved_title": "Report saved",
   "report.saved_text": "The report was saved:\n{path}\n\nOpen it now?",
-  "report.no_data": "Nothing to report yet. Connect to a car (or the simulator) first.",
+  "report.scan_first": "Press Fault Scan first. The report is made from the scan.",
   "report.failed": "The report could not be saved. Check the session log for technical details.",
   "report.font_unavailable":"The PDF report needs an Arabic-capable font (Arial, Tahoma or Segoe UI), but none was found.",
 

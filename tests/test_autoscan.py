@@ -304,10 +304,27 @@ class AutoScanWindowTests(unittest.TestCase):
         app.continue_to_main()
         self.assertFalse(app.quick_running)                # only Fault Scan starts it
         self.assertEqual(app.session.state, qs.CONNECTED)
+        self.check_before_scan(app)
         app.quick_btn.invoke()
         self.wait(lambda: not app.quick_running and not app.session.busy)
         self.root.update()
         return app
+
+    def check_before_scan(self, app):
+        """Before Fault Scan: no report, no check-engine symbol (even with the
+        light on), and "Not scanned yet" right next to the progress bar."""
+        self.root.update()
+        self.assertTrue(app.info["mil"].mil_on)
+        self.assertEqual(str(app.report_btn["state"]), "disabled")
+        self.assertFalse(any(r.mil_on for r in app._summary().rows))
+        self.assertIsNone(app.autoscan.mil_key)
+        self.assertFalse(app.autoscan.topology.canvas.find_withtag("mil"))
+        self.assertEqual(app.autoscan.percent_label.winfo_manager(), "")
+        with patch.object(self.mod.dialogs, "message") as message, \
+                patch.object(self.mod, "ask_details") as details:
+            app.save_report()                          # the side menu's Report too
+        details.assert_not_called()
+        self.assertEqual(message.call_args.args[3], app.tr("report.scan_first"))
 
     def click(self, key, double=False):
         view = self.app.autoscan.topology
@@ -355,6 +372,8 @@ class AutoScanWindowTests(unittest.TestCase):
         self.assertEqual(page.total_var.get(), app.T("autoscan.dtcs", count=summary.total()))
         self.assertEqual(float(page.progress["value"]), 1.0)
         self.assertEqual(page.percent.get(), "100%")
+        self.assertEqual(page.percent_label.winfo_manager(), "pack")
+        self.assertEqual(str(app.report_btn["state"]), "normal")
         lay = page.topology.layout
         self.assertEqual([n.key for n in lay.nodes], [r.key for r in summary.rows])
         cluster = next(r for r in summary.rows if r.result == qs.SYS_NO_ANSWER)

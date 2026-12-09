@@ -809,11 +809,15 @@ class App:
         if self.screen != "main" or not hasattr(self, "autoscan"):
             return
         summary = self._summary()
-        scanned = not (self.dtcs is None and self.module_results is None
-                       and not self.obd_error_key)
-        self.autoscan.show(summary, scanned)
+        self.autoscan.show(summary, self.scanned)
         self.units_page.show(summary)
         self._set_connected(self.obd is not None)
+
+    @property
+    def scanned(self) -> bool:
+        """A Fault Scan has run (or read codes) in this session."""
+        return not (self.dtcs is None and self.module_results is None
+                    and not self.obd_error_key)
 
     def system_selected(self, key: str | None):
         """A system was clicked in Topology or List (selected, not opened)."""
@@ -1209,7 +1213,9 @@ class App:
         has_codes = not plan_quick_erase(self._summary(), self.module_results).empty
         self.erase_btn.configure(state="normal" if connected and not busy and has_codes
                                  else "disabled")
-        self.report_btn.configure(state="disabled" if self.report_busy else "normal")
+        # no report before a Fault Scan: there would be nothing to save
+        self.report_btn.configure(state="normal" if self.scanned and not self.report_busy
+                                  and not self.quick_running else "disabled")
         self.enter_btn.configure(state="normal" if self.selected_system else "disabled")
         self.quick_btn.configure(state="normal" if connected and not busy and not self.connecting
                                  else "disabled")
@@ -1915,9 +1921,9 @@ class App:
         is built from the same scan summary as the Vehicle tab."""
         if self.report_busy:
             return
-        if not self.info and self.dtcs is None and self.module_results is None:
+        if not self.scanned or self.quick_running:
             dialogs.message(self.root, self.tr, self.tr("report.save_title"),
-                            self.tr("report.no_data"))
+                            self.tr("report.scan_first"))
             return
         details = ask_details(self.root, self.tr, self.report_details,
                               self.info.get("odometer"))
