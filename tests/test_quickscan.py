@@ -288,8 +288,7 @@ class QuickScanWindowTests(unittest.TestCase):
         self.wait(lambda: not self.app.quick_running and not self.app.session.busy)
 
     def rows(self):
-        t = self.app.systems_tree
-        return [i for i in t.get_children() if ":" in i and not i.startswith(("section", "empty"))]
+        return list(self.app.autoscan.list.order)
 
     def test_generic_mode_quick_scan(self):
         from cardiag.gui import app as app_mod
@@ -302,7 +301,7 @@ class QuickScanWindowTests(unittest.TestCase):
         self.assertEqual(self.rows(), ["obd:7E8", "obd:7E9"])
         self.assertIsNone(app.module_results)
         # a click selects a system; Enter System opens its codes, without a new scan
-        app.systems_tree.selection_set("obd:7E8")
+        app.autoscan.list._click("obd:7E8")
         self.root.update()
         self.assertEqual(app.nb.select(), str(app.vehicle_tab))
         self.assertEqual(app.selected_system, "obd:7E8")
@@ -325,7 +324,7 @@ class QuickScanWindowTests(unittest.TestCase):
         abs_uid = next(m.uid for m in app.brand.modules if m.role == "abs")
         with patch("cardiag.quickscan.run_module_scan",
                    side_effect=AssertionError("no rescan on click")):
-            app.systems_tree.selection_set(f"modules:{abs_uid:X}")
+            app.autoscan.list._click(f"modules:{abs_uid:X}")
             self.root.update()
             app.enter_system()
         self.assertEqual(app.open_unit, f"modules:{abs_uid:X}")

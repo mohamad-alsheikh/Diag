@@ -32,9 +32,9 @@ from ..diag import NOT_SCANNED, BrandDataError, ModuleResult, load_brand
 from ..j2534 import PYTHON_BITS, J2534Error, list_devices
 from ..j2534 import constants as J2534
 from ..obd import PIDS, PROTOCOLS, ObdClient, ObdCommunicationError, ObdError
-from ..presentation import (battery_no_power, battery_text, clear_explanation,
-                            format_value, is_number, live_pids_for, mil_text,
-                            module_label, pid_name,
+from ..presentation import (battery_no_power, battery_text, car_info_text, clear_explanation,
+                            format_value, gearbox_text, is_number, live_pids_for,
+                            module_label, path_text, pid_name,
                             quick_erase_body, quick_erase_result_body, unit_clear_body,
                             unit_name, vehicle_name)
 from ..quickscan import (BUSY_STATES, COMPLETE, CONNECTED, CONNECTING, DISCONNECTED, FAILED,
@@ -311,8 +311,6 @@ class App:
         self._build_connection_bar()
         self._build_mode_note()
         self._build_session_bar()
-        ttk.Label(self.root, textvariable=self.status_var, relief="sunken", anchor=self.anchor,
-                  padding=(8, 3), font=FONT).pack(side="bottom", fill="x")
         self._build_action_bar()
         self._build_body()
         self._restore_state()
@@ -327,21 +325,22 @@ class App:
     }
 
     def _build_session_bar(self):
-        """State of the session, what is happening, and what to do next."""
+        """The bottom line: the session state, what is happening and what to
+        do next, then the last action on the other side."""
         bar = tk.Frame(self.root, bg="#f8fafc", highlightthickness=1,
                        highlightbackground="#d9dee7")
-        bar.pack(side="top", fill="x", padx=8, pady=(4, 0))
+        bar.pack(side="bottom", fill="x")
         s, e = self.start, self.end
-        self.session_chip = tk.Label(bar, font=FONT_BOLD, padx=10, pady=3)
-        self.session_chip.pack(side=s, padx=8, pady=6)
-        texts = tk.Frame(bar, bg="#f8fafc")
-        texts.pack(side=s, fill="x", expand=True)
+        self.session_chip = tk.Label(bar, font=FONT_BOLD, padx=8, pady=1)
+        self.session_chip.pack(side=s, padx=6, pady=3)
         self.session_msg = tk.StringVar()
         self.session_next = tk.StringVar()
-        tk.Label(texts, textvariable=self.session_msg, font=FONT_BOLD, bg="#f8fafc",
-                 anchor=self.anchor, justify="right" if self.rtl else "left").pack(fill="x")
-        tk.Label(texts, textvariable=self.session_next, font=FONT, bg="#f8fafc", fg=MUTED,
-                 anchor=self.anchor, justify="right" if self.rtl else "left").pack(fill="x")
+        tk.Label(bar, textvariable=self.status_var, font=FONT, bg="#f8fafc", fg=MUTED,
+                 anchor=self.anchor).pack(side=e, padx=8)
+        tk.Label(bar, textvariable=self.session_msg, font=FONT_BOLD, bg="#f8fafc",
+                 anchor=self.anchor).pack(side=s)
+        tk.Label(bar, textvariable=self.session_next, font=FONT, bg="#f8fafc", fg=MUTED,
+                 anchor=self.anchor).pack(side=s, padx=10)
 
     def _set_session(self, status: SessionStatus):
         self.session = status
@@ -350,8 +349,8 @@ class App:
         message, nxt = status_texts(status, self.tr)
         bg, fg = self.SESSION_COLORS[status.state]
         self.session_chip.configure(text=self.T(f"session.chip.{status.state}"), bg=bg, fg=fg)
-        self.session_msg.set(self.U(message, 120))
-        self.session_next.set(self.U(self.tr("session.next_label", action=nxt), 140))
+        self.session_msg.set(self.U(message))
+        self.session_next.set(self.U(self.tr("session.next_label", action=nxt)))
         self._set_connected(self.obd is not None)
 
     # ---------------------------------------------------------------- brand screen
@@ -396,16 +395,17 @@ class App:
     FOOTER_BG = "#eef2f7"
 
     def _build_action_bar(self):
-        """Bottom of step 3, one row: the car (VIN, brand and year, warning
-        light) on the start side, the buttons on the end side. Report, Quick
-        Erase, Fault Scan, Stop and Enter System belong to the Auto scan page
-        and are shown only there; Back (Esc) is on every page."""
+        """Bottom of step 3, one row: the car ("VIN: ..." and "Info: make /
+        model / engine / year") on the start side, the buttons on the end
+        side. Report, Quick Erase, Fault Scan and Enter System belong to the
+        Auto scan page and are shown only there (Stop takes Fault Scan's place
+        while a scan runs); Back (Esc) is on every page."""
         bg = self.FOOTER_BG
         bar = tk.Frame(self.root, bg=bg, highlightthickness=1, highlightbackground="#d9dee7")
         bar.pack(side="bottom", fill="x", padx=8, pady=(2, 4))
         s, e = self.start, self.end
         style = ttk.Style()
-        style.configure("Footer.TButton", font=("Segoe UI", 10), padding=(8, 7))
+        style.configure("Footer.TButton", font=("Segoe UI", 11, "bold"), padding=(10, 10))
         # the buttons are packed first: on a narrow window the car info is cut, not them
         buttons = tk.Frame(bar, bg=bg)
         buttons.pack(side=e, padx=(4, 6) if not self.rtl else (6, 4), pady=5)
@@ -415,21 +415,16 @@ class App:
         info = self.footer_info = tk.Frame(bar, bg=bg)
         self.footer_bar, self.footer_buttons = bar, buttons
         info.pack(side=s, fill="x", expand=True, padx=(10, 4) if not self.rtl else (4, 10))
-        # the VIN (smaller) with the car's make, model and year under it
+        # "VIN: ..." with "Info: ..." under it
         car = tk.Frame(info, bg=bg)
         car.pack(side=s, padx=(0, 12) if not self.rtl else (12, 0))
         self.footer_vin = tk.Label(car, textvariable=self.info_vars["vin"],
-                                   font=("Consolas", 10, "bold"), bg=bg)
+                                   font=("Segoe UI", 10), bg=bg)
         self.footer_vin.pack(side="top", anchor=self.anchor)
         self.footer_car = tk.Label(car, textvariable=self.info_vars["brand"],
                                    font=("Segoe UI", 10), fg="#334155", bg=bg)
         self.footer_car.pack(side="top", anchor=self.anchor)
-        # last, so it is the first thing cut on a narrow window
-        self.mil_label = tk.Label(info, textvariable=self.info_vars["mil"], font=("Segoe UI", 9),
-                                  fg=MUTED, bg=bg)
-        self.mil_label.pack(side=s)
-        self.info_vars["brand"].set(self.U(self._brand_label()))
-        self.info_vars["mil"].set("")
+        self._footer_texts()
         specs = [("report_btn", "action.report", self.save_report),
                  ("erase_btn", "action.quick_erase", self.quick_erase),
                  ("quick_btn", "action.fault_scan", self.quick_scan),
@@ -438,7 +433,8 @@ class App:
         for name, key, command in specs:
             b = ttk.Button(self.page_buttons, text=self.T(key), command=command, width=12,
                            style="Footer.TButton")
-            b.pack(side=s, padx=3)
+            if name != "stop_btn":          # shown in Fault Scan's place while scanning
+                b.pack(side=s, padx=3)
             setattr(self, name, b)
         self.esc_btn = ttk.Button(buttons, text=self.T("action.esc"), command=self.go_connect,
                                   width=12, style="Footer.TButton")
@@ -459,17 +455,15 @@ class App:
         self._fit_footer()
 
     def _fit_footer(self):
-        """Keep the VIN and the car in one piece: on a narrow window the
-        warning light goes first (never shown half); if the VIN and car still
-        do not fit next to the buttons, they move to their own line above them."""
+        """Keep the VIN and the car in one piece: if they do not fit next to
+        the buttons, they move to their own line above them."""
         if not hasattr(self, "footer_bar") or not self.footer_bar.winfo_exists():
             return
         width = self.footer_bar.winfo_width()
         if width <= 1:
             return
         info, s = self.footer_info, self.start
-        car = sum(w.winfo_reqwidth() + 12 for w in info.winfo_children()
-                  if w is not self.mil_label)
+        car = sum(w.winfo_reqwidth() + 12 for w in info.winfo_children())
         # measured from the buttons shown now (the frame's own size updates later)
         shown = [self.esc_btn] + ([self.page_buttons] if self.page_buttons.winfo_manager() else [])
         room = width - sum(w.winfo_reqwidth() + 8 for w in shown) - 40
@@ -482,12 +476,6 @@ class App:
             else:
                 info.pack(side=s, fill="x", expand=True, after=self.footer_buttons,
                           padx=(10, 4) if not self.rtl else (4, 10))
-        space = (width - 40 if wrap else room) - car
-        show_mil = self.mil_label.winfo_reqwidth() <= space
-        if show_mil and not self.mil_label.winfo_manager():
-            self.mil_label.pack(side=s)
-        elif not show_mil and self.mil_label.winfo_manager():
-            self.mil_label.pack_forget()
 
     def _show_page_buttons(self, show: bool):
         """The Auto scan buttons, before Back (Esc); Back alone on other pages."""
@@ -497,19 +485,65 @@ class App:
             self.page_buttons.pack_forget()
         self._queue_fit_footer()      # after the buttons are measured again
 
-    def _vehicle_line(self) -> str:
-        """'Toyota 2002': the brand picked on step 1 and the year from the VIN.
-        When NHTSA knows the car: 'Toyota Camry 2018', make from the VIN."""
+    def _car_facts(self):
+        """(make, ident, year): the brand picked on step 1 (or the make from
+        the VIN when NHTSA knows the car), the model and engine, the year."""
         vin = self.vehicle_vin()
         year = year_from_vin(vin)
-        brand = self._brand_label()
+        make = self._brand_label()
         ident = self.vehicle_ident()
         if ident is not None:
-            make = make_for_vin(vin)
-            make = make.name(self.tr.lang) if make and not make.shared else brand
-            brand = vehicle_name(make, ident.model) or brand
+            found = make_for_vin(vin)
+            make = found.name(self.tr.lang) if found and not found.shared else make
             year = ident.year or year
+        return make, ident, year
+
+    def _vehicle_line(self) -> str:
+        """'Toyota 2002', or 'Toyota Camry 2018' when the model is known."""
+        make, ident, year = self._car_facts()
+        brand = vehicle_name(make, ident.model if ident else None) or make
         return self.tr("autoscan.vehicle", brand=brand, year=year) if year else brand
+
+    def _footer_texts(self):
+        """The footer's 'VIN: ...' and 'Info: make / model / engine / year'."""
+        if not hasattr(self, "info_vars"):
+            return
+        vin = self.vehicle_vin()
+        if vin and not self.info.get("vin"):
+            vin = self.tr("vehicle.vin_typed", vin=vin)
+        self.info_vars["vin"].set(self.U(self.tr(
+            "footer.vin", vin=vin or self.tr("vehicle.not_reported"))))
+        self.info_vars["brand"].set(self.U(self.tr(
+            "footer.info", car=car_info_text(*self._car_facts(), self.tr))))
+        self._queue_fit_footer()
+
+    def _page_title(self) -> str:
+        """The last part of the header's path: the page (or the open unit)."""
+        if not hasattr(self, "nb"):
+            return ""
+        current = self.nb.select()
+        if current == str(self.units_tab):
+            if self.open_unit is not None:
+                row = self.units_page.rows.get(self.open_unit)
+                name = (row.full_name or row.name) if row else ""
+                if self.unit_section == LIVE:
+                    return path_text([name, self.tr("menu.live")], self.rtl)
+                return name
+            return self.tr("menu.units")
+        if current == str(self.log_tab):
+            return self.tr("menu.log")
+        return self.tr("menu.auto_scan")
+
+    def _refresh_path(self):
+        """Header path: make > model and year (gearbox) > page."""
+        if self.screen != "main" or not hasattr(self, "path_var"):
+            return
+        make, ident, year = self._car_facts()
+        car = " ".join(str(p) for p in (ident.model if ident else None, year) if p)
+        gear = gearbox_text(ident.transmission, self.tr) if ident else None
+        if gear:
+            car = f"{car} ({gear})" if car else gear
+        self.path_var.set(self.U(path_text([make, car, self._page_title()], self.rtl)))
 
     def vehicle_ident(self):
         """Model and engine for the VIN in use: what the technician entered,
@@ -566,8 +600,8 @@ class App:
         if self.screen == "connect" and self.connect_page:
             self.connect_page.refresh()
         elif self.screen == "main" and hasattr(self, "info_vars"):
-            self.info_vars["brand"].set(self.U(self._vehicle_line()))
-            self._queue_fit_footer()
+            self._footer_texts()
+            self._refresh_path()
 
     def choose_brand(self, entry):
         """A tile was picked. A ready brand opens the full app with its module
@@ -725,6 +759,8 @@ class App:
 
         self.status_icons = StatusIcons(row2, self.tr)
         self.status_icons.pack(side=s)
+        # the path on the other side, before the language: make > car > page
+        self.path_var = tk.StringVar()
         self._refresh_header()
         self._start_internet_check()
         langs = list(LANGUAGES)
@@ -735,6 +771,9 @@ class App:
             langs[self.lang_combo.current()]))
         self.lang_combo.pack(side=e)
         ttk.Label(row2, text=self.T("lang.label"), font=FONT).pack(side=e, padx=4)
+        self.path_label = ttk.Label(row2, textvariable=self.path_var, font=("Segoe UI", 11),
+                                    foreground="#1d4ed8")
+        self.path_label.pack(side=e, padx=(0, 18) if not self.rtl else (18, 0))
         # packed last: on a narrow window this note is cut short, not the controls
         self.batt_note_var = tk.StringVar()
         ttk.Label(row2, textvariable=self.batt_note_var, font=FONT_BOLD,
@@ -753,7 +792,6 @@ class App:
         self.nb = nb
         self.autoscan = AutoScanPage(nb, self)
         self.vehicle_tab = self.autoscan
-        self.systems_tree = self.autoscan.tree
         self.units_page = UnitsPage(nb, self)
         self.units_tab = self.units_page
         self._build_live_panel(self.units_page.live_host)
@@ -764,8 +802,7 @@ class App:
         items = [("auto_scan", self.tr("menu.auto_scan"),
                   lambda: self.show_page("auto_scan"), "auto_scan"),
                  ("units", self.tr("menu.units"), lambda: self.show_page("units"), "units"),
-                 ("live", self.tr("menu.live"), lambda: self.show_page("live"), "live"),
-                 ("report", self.tr("menu.report"), lambda: self.save_report(), "report")]
+                 ("live", self.tr("menu.live"), lambda: self.show_page("live"), "live")]
         bottom = [("log", self.tr("menu.log"), lambda: self.show_page("log"), "log")]
         self.menu = SideMenu(body, self.tr, items, bottom)
         self.menu.pack(side=self.start, fill="y")
@@ -799,6 +836,7 @@ class App:
             self.menu.set_active("log")
         else:
             self.menu.set_active("auto_scan")
+        self._refresh_path()
 
     # ---------------------------------------------------------------- systems summary
     def _summary(self):
@@ -1220,6 +1258,14 @@ class App:
         self.quick_btn.configure(state="normal" if connected and not busy and not self.connecting
                                  else "disabled")
         self.stop_btn.configure(state="normal" if self.quick_running else "disabled")
+        # one place for Fault Scan and Stop: Stop while a scan runs
+        scan_shown = bool(self.quick_btn.winfo_manager())
+        if self.quick_running and scan_shown:
+            self.stop_btn.pack(side=self.start, padx=3, before=self.quick_btn)
+            self.quick_btn.pack_forget()
+        elif not self.quick_running and not scan_shown:
+            self.quick_btn.pack(side=self.start, padx=3, before=self.stop_btn)
+            self.stop_btn.pack_forget()
         _, plan = self._unit_plan()
         self.units_page.clear_btn.configure(
             state="normal" if connected and not busy and plan and not plan.empty else "disabled")
@@ -1390,17 +1436,11 @@ class App:
             return
         if self.screen != "main":
             return
-        vin = self.vehicle_vin()
-        if vin and not info.get("vin"):
-            vin = self.tr("vehicle.vin_typed", vin=vin)
-        self.info_vars["vin"].set(self.U(vin) if vin else self.T("vehicle.not_reported"))
         self.info_vars["protocol"].set(info.get("protocol", "-"))
         self._show_battery(info.get("battery"))
         self.status_icons.set_odometer(info.get("odometer"))
-        self.info_vars["mil"].set(self.U(self.tr("footer.mil", value=mil_text(info.get("mil"),
-                                                                              self.tr))))
-        self._queue_fit_footer()
-        self.info_vars["brand"].set(self.U(self._vehicle_line()))
+        self._footer_texts()
+        self._refresh_path()
         self._fill_pid_list()
         self._show_summary()
 

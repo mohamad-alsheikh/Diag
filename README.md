@@ -143,16 +143,22 @@ click **Connect**, then **Continue**.
   * There is no way on without a VIN: if the car does not give it, type it.
   * **Continue** opens step 3. The connection stays open. Nothing is
     scanned yet: press **Fault Scan** when you are ready.
-* **Step 3 layout:** a menu on the side (on the right in Arabic) with
-  **Auto scan**, **Control units**, **Live data** and **Report** (and the
-  **Session log** at the bottom). There is no service, coding or programming
-  entry: CarDiag only reads. The footer shows the VIN, with the make, model
-  and year under it, then the warning light and the buttons. **Report**,
-  **Quick Erase**, **Fault Scan**, **Stop** and **Enter System** are shown only
-  on the Auto scan page. **Back (Esc)** is on every page. On a narrow window
-  the warning light is hidden first; if the VIN still does not fit, it moves
-  to its own line above the buttons. The protocol is shown when you hover
-  over the VCI icon.
+* **Step 3 layout:**
+  * **Top:** the status icons (below), and on the other side the path:
+    make > model and year (and the gearbox, when NHTSA knows it) > the page
+    you are on (for example "Toyota > Camry 2018 (Automatic) > Auto scan").
+  * **Side menu** (on the right in Arabic): **Auto scan**, **Control units**
+    and **Live data**, with the **Session log** at the bottom. There is no
+    service, coding or programming entry: CarDiag only reads.
+  * **Footer:** "VIN: ..." with "Info: make / model / engine / year" under
+    it, then the buttons **Report**, **Quick Erase**, **Fault Scan** and
+    **Enter System** (only on the Auto scan page) and **Back (Esc)** (on every
+    page). While a scan runs, **Stop** takes the place of **Fault Scan**. If
+    the VIN and Info do not fit, they move to their own line above the
+    buttons.
+  * **Bottom line:** the session state, what is happening, what to do next,
+    and the last action. The protocol is shown when you hover over the VCI
+    icon.
 * **Status icons** at the top, side by side:
   * **Battery** with the voltage: green above 12.0 V, orange from 11.5 to
     12.0 V, red below 11.5 V or when there is no reading.
@@ -173,7 +179,7 @@ click **Connect**, then **Continue**.
   **Stop** (next to it) ends it after the current step. It only reads: it
   sends no new kinds of requests. In generic OBD2 mode it never asks the
   modules.
-  * The bar at the top shows the state (not connected, connecting,
+  * The bottom line shows the state (not connected, connecting,
     connected, identifying, scanning, complete, partial, failed), what is
     happening, and what to do next.
   * **One list of control units.** OBD2 and the module scan are not shown
@@ -185,10 +191,12 @@ click **Connect**, then **Continue**.
   * **Auto scan** has two views of that list. **Topology** draws each
     control unit as a box under an "OBD" box: green = no codes, red = codes
     (with the count in a bubble), grey = no answer, orange = could not read,
-    blue = not scanned. **List** shows one large row per unit: its full
-    name with the short name in brackets (for example "Engine Control Module
-    (ECM)"), then the result (a red triangle when it has codes) and the
-    number of codes. A brand file gives the long name as `full`. The total number of
+    blue = not scanned. **List** shows one numbered line per unit: its
+    full name with the short name in brackets (for example "Engine Control
+    Module (ECM)"), its status ("Fault | 4", "No codes", "No answer", ...)
+    and an arrow that opens it. Under a unit with codes, each code is listed:
+    the code, its description and its type (stored, pending, permanent,
+    history). A brand file gives the long name as `full`. The total number of
     codes and the scan progress are at the top right.
     "No answer" does not mean the car has no such system.
   * A **yellow engine symbol** next to the engine control unit (in both
@@ -198,8 +206,8 @@ click **Connect**, then **Continue**.
   * The lines in Topology only show that each system is reached through the
     OBD connector. They are not the car's real buses (CAN, K-CAN, ...): that
     needs per-model data we have not checked yet.
-  * In **List**, click a control unit to open it. In **Topology**, click a
-    box to select it, then double-click it or press **Enter System**. The
+  * Click a unit (a box in **Topology**, a line in **List**) to select it,
+    then double-click it, press **Enter System**, or press the List's arrow. The
     unit opens on its **Fault codes** (see **Control units** below).
     **Back to Auto scan** (or **Esc**) returns. This does not scan again.
   * **Quick Erase** clears the codes in every system that has codes, in one
@@ -254,7 +262,7 @@ click **Connect**, then **Continue**.
   and max. Choose one or two values under the table to draw them on the graph
   (last 60 seconds). The cycle interval is 0.2 s minimum by default; if a
   vehicle rejects a multi-PID reply, the app falls back to single-PID requests.
-* **Report** (menu or bottom button) works after a Fault Scan. It writes a
+* **Report** (footer button) works after a Fault Scan. It writes a
   PDF diagnostic report, titled with the brand you
   picked (for example "Toyota Vehicle Diagnostic Report"). In order it shows:
   vehicle information (make, year, model, engine, VIN, odometer, license
@@ -375,8 +383,8 @@ diag/
 │  ├─ sim/vehicle.py          pretend car for testing at the desk
 │  ├─ gui/                    the window: app.py, home.py (brand screen),
 │  │                          connect_page.py (step 2), side_menu.py,
-│  │                          autoscan_page.py and topology_view.py (step 3
-│  │                          Auto scan), units_page.py (Control units: tiles
+│  │                          autoscan_page.py, topology_view.py and
+│  │                          unit_list.py (step 3 Auto scan), units_page.py (Control units: tiles
 │  │                          and one unit's page), status_icons.py (battery, VCI,
 │  │                          internet icons and the odometer), mil_icon.py (yellow check-engine
 │  │                          symbol), report_form.py (report details

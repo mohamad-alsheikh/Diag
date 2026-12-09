@@ -281,6 +281,40 @@ def unit_status_text(row, tr: Translator) -> str:
     return text
 
 
+def unit_list_status(row, tr: Translator) -> str:
+    """The Auto scan List's status: 'Fault | 4' when the unit has codes,
+    otherwise its result ('No codes', 'No answer', ...)."""
+    if row.result == "faults" and row.count:
+        return tr("autoscan.fault_count", count=row.count)
+    return tr(f"summary.result.{row.result}")
+
+
+def unit_list_codes(row, tr: Translator) -> list[tuple[str, str, str]]:
+    """(code, description, type) for every code of one unit, under its line
+    in the Auto scan List: stored, pending, permanent, history, then by code.
+    A code read as two types is shown once per type."""
+    seen, out = set(), []
+    for kind in UNIT_KINDS:
+        for d in sorted((d for d in row.codes if d.kind == kind), key=lambda d: d.code):
+            if (d.code, kind) in seen:
+                continue
+            seen.add((d.code, kind))
+            out.append((d.code, dtc_description(d.code, tr)[0], tr(f"kind.{kind}")))
+    return out
+
+
+def gearbox_text(transmission: str | None, tr: Translator) -> str | None:
+    """NHTSA's 'Transmission Style' as one word: Automatic, Manual, CVT, ..."""
+    t = (transmission or "").lower()
+    if not t:
+        return None
+    for word, key in (("manual", "manual"), ("cvt", "cvt"), ("continuously", "cvt"),
+                      ("dual", "dct"), ("dct", "dct"), ("automatic", "automatic")):
+        if word in t:
+            return tr(f"gearbox.{key}")
+    return None
+
+
 def units_count_text(summary, tr: Translator) -> str:
     """'6 control units - 12 codes' above the Control units tiles."""
     return tr("unitpage.count", units=len(summary.rows), codes=summary.total())
@@ -525,6 +559,24 @@ def ident_engine_text(ident, tr: Translator) -> str | None:
         parts.append(tr("ident.diesel"))
     parts = [p for p in parts if p]
     return " · ".join(parts) or None
+
+
+def car_info_text(make: str | None, ident, year, tr: Translator) -> str:
+    """The footer's 'Toyota / Camry / 2.5L · 4 cyl. / 2018 / Automatic':
+    what is known, in that order."""
+    parts = [make]
+    if ident is not None:
+        parts += [ident.model, ident_engine_text(ident, tr)]
+    parts.append(str(year) if year else None)
+    if ident is not None:
+        parts.append(gearbox_text(ident.transmission, tr))
+    return " / ".join(p for p in parts if p) or "-"
+
+
+def path_text(parts, rtl: bool = False) -> str:
+    """The header's path, e.g. 'Toyota > Camry 2018 (Automatic) > Auto scan'.
+    In Arabic the arrow points left (a plain '>' would point backwards)."""
+    return (" ← " if rtl else " > ").join(p for p in parts if p)
 
 
 def ident_source_text(state: str | None, tr: Translator, ident=None) -> str:

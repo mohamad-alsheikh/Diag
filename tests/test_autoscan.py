@@ -317,9 +317,12 @@ class AutoScanWindowTests(unittest.TestCase):
         self.assertTrue(app.info["mil"].mil_on)
         self.assertEqual(str(app.report_btn["state"]), "disabled")
         self.assertFalse(any(r.mil_on for r in app._summary().rows))
-        self.assertIsNone(app.autoscan.mil_key)
+        self.assertFalse(any(line.mil for line in app.autoscan.list.lines.values()))
         self.assertFalse(app.autoscan.topology.canvas.find_withtag("mil"))
         self.assertEqual(app.autoscan.percent_label.winfo_manager(), "")
+        # every unit listed, not scanned yet, no codes under it
+        self.assertEqual(app.autoscan.list.order, [r.key for r in app._summary().rows])
+        self.assertFalse(any(line.codes for line in app.autoscan.list.lines.values()))
         with patch.object(self.mod.dialogs, "message") as message, \
                 patch.object(self.mod, "ask_details") as details:
             app.save_report()                          # the side menu's Report too
@@ -334,7 +337,8 @@ class AutoScanWindowTests(unittest.TestCase):
 
     def test_menu_and_pages(self):
         app = self.open()
-        self.assertEqual(app.menu.keys(), ["auto_scan", "units", "live", "report", "log"])
+        # the three pages (and the session log at the bottom); Report is a footer button
+        self.assertEqual(app.menu.keys(), ["auto_scan", "units", "live", "log"])
         self.assertEqual(app.menu.active, "auto_scan")
         engine = next(r for r in app._summary().rows if r.obd_ecu == app.obd.engine_ecu)
         for key, page in (("units", app.units_tab), ("live", app.units_tab),
@@ -349,10 +353,6 @@ class AutoScanWindowTests(unittest.TestCase):
             if key == "live":                    # Live data is the engine's unit page
                 self.assertEqual((app.open_unit, app.unit_section), (engine.key, "live"))
         self.assertIsNone(app.open_unit)         # another page closes the unit
-        with patch.object(app, "save_report") as save:
-            app.menu.commands["report"]()
-        save.assert_called_once()
-        self.assertEqual(app.menu.active, "auto_scan")       # an action, not a page
 
     def test_generic_mode_control_units_are_the_obd_units(self):
         app = self.open("lexus")
@@ -383,7 +383,7 @@ class AutoScanWindowTests(unittest.TestCase):
         abs_row = next(r for r in summary.rows if r.name.startswith("ABS"))
         self.click(abs_row.key)
         self.assertEqual(app.selected_system, abs_row.key)
-        self.assertEqual(page.tree.selection(), (abs_row.key,))
+        self.assertEqual(page.list.selected, abs_row.key)
         self.assertEqual(app.nb.select(), str(app.vehicle_tab))
         self.assertEqual(str(app.enter_btn["state"]), "normal")
         # the List view follows, and a list click moves the topology selection
@@ -392,15 +392,12 @@ class AutoScanWindowTests(unittest.TestCase):
         self.assertEqual(page.list_frame.winfo_manager(), "pack")
         self.assertEqual(page.topology_frame.winfo_manager(), "")
         engine = summary.rows[0]
-        self.assertEqual(page.tree.get_children()[0], engine.key)
+        lines = page.list.lines
+        self.assertEqual(page.list.order[0], engine.key)
         # the yellow check-engine symbol: only on the engine unit, in both views
         self.assertEqual([r.key for r in summary.rows if r.mil_on], [engine.key])
-        self.assertEqual(page.mil_key, engine.key)
-        self.root.update()
-        page._place_mil()
-        x, y, w, h = page.tree.bbox(engine.key, "name")
-        self.assertEqual(page.mil_label.winfo_manager(), "place")
-        self.assertTrue(y <= int(page.mil_label.place_info()["y"]) < y + h)
+        self.assertEqual([k for k, ln in lines.items() if ln.mil], [engine.key])
+        self.assertIs(lines[engine.key].mil.master, lines[engine.key].frame)
         page.show_view("topology")
         self.root.update()
         marks = page.topology.canvas.find_withtag("mil")
@@ -410,23 +407,23 @@ class AutoScanWindowTests(unittest.TestCase):
         self.assertTrue(node.x - 2 <= mx <= node.x + node.w)
         page.show_view("list")
         self.root.update()
-        self.assertEqual(page.tree["displaycolumns"][0], "name")   # the unit's name first
-        # no Address column; the full name with the short one; a red triangle
-        self.assertEqual(list(page.tree["columns"]), ["name", "result", "codes"])
-        self.assertEqual(page.tree.set(engine.key, "name"), "Engine Control Module (ECM)")
-        self.assertTrue(page.tree.set(engine.key, "result").startswith("▲"))
+        # numbered lines: the full name, "Fault | 4", the arrow; the codes under it
+        first = lines[engine.key]
+        self.assertEqual(first.name.cget("text"), "Engine Control Module (ECM)")
+        self.assertEqual(first.status.cget("text"), app.tr("autoscan.fault_count", count=4))
+        self.assertEqual(len(first.codes), engine.count)
+        self.assertEqual([c[0] for c in first.codes][:2], ["P0171", "P0301"])
+        self.assertIn(app.tr("kind.Permanent"), [c[2] for c in first.codes])
         cluster_row = next(r for r in summary.rows if r.result == qs.SYS_NO_ANSWER)
-        self.assertEqual(page.tree.set(cluster_row.key, "name"), cluster_row.full_name)
-        page.tree.selection_set(engine.key)
-        self.root.update()
+        self.assertEqual(lines[cluster_row.key].name.cget("text"), cluster_row.full_name)
+        self.assertEqual(lines[cluster_row.key].codes, [])
+        # a click on a line selects it in both views, without opening
+        page.list._click(engine.key)
         self.assertEqual(page.topology.selected, engine.key)
-        # a click in the List opens the unit's page, on its fault codes
-        page.tree.update_idletasks()
-        bbox = page.tree.bbox(engine.key)
-        if bbox:
-            page._tree_click(SimpleNamespace(x=bbox[0] + 5, y=bbox[1] + bbox[3] // 2))
-        else:
-            page.open_unit(engine.key)
+        self.assertEqual(app.nb.select(), str(app.vehicle_tab))
+        # the arrow opens the unit's page, on its fault codes
+        first.arrow.event_generate("<Button-1>", x=10, y=10)
+        self.root.update()
         units = app.units_page
         self.assertEqual(app.open_unit, engine.key)
         self.assertEqual(app.nb.select(), str(app.units_tab))
@@ -482,7 +479,7 @@ class AutoScanWindowTests(unittest.TestCase):
         # the clear turned the warning light off: no yellow symbol any more
         self.assertFalse(app.info["mil"].mil_on)
         self.assertFalse(any(r.mil_on for r in app._summary().rows))
-        self.assertIsNone(app.autoscan.mil_key)
+        self.assertFalse(any(line.mil for line in app.autoscan.list.lines.values()))
         self.assertFalse(app.autoscan.topology.canvas.find_withtag("mil"))
 
     def test_quick_erase_cancelled_or_low_battery(self):
@@ -535,19 +532,23 @@ class AutoScanWindowTests(unittest.TestCase):
                                               for w in icons.master.winfo_children()
                                               if "textvariable" in w.keys()])
 
-    def test_stop_button_is_next_to_fault_scan(self):
+    def test_stop_takes_the_place_of_fault_scan(self):
         app = self.open()
         self.assertIs(app.stop_btn.master, app.quick_btn.master)
-        order = app.quick_btn.master.pack_slaves()
-        self.assertEqual(order.index(app.stop_btn), order.index(app.quick_btn) + 1)
-        self.assertNotIn(app.stop_btn, app.session_chip.master.winfo_children())
-        self.assertEqual(str(app.stop_btn["state"]), "disabled")     # no scan running
+        # the footer shows Report, Quick Erase, Fault Scan, Enter System (and Back)
+        self.assertEqual(app.quick_btn.master.pack_slaves(),
+                         [app.report_btn, app.erase_btn, app.quick_btn, app.enter_btn])
         app.quick_scan()
         self.wait(lambda: app.quick_running)
         self.root.update()
+        order = app.quick_btn.master.pack_slaves()
+        self.assertEqual(order, [app.report_btn, app.erase_btn, app.stop_btn, app.enter_btn])
         self.assertEqual(str(app.stop_btn["state"]), "normal")
         app.stop_btn.invoke()
         self.wait(lambda: not app.quick_running and not app.session.busy)
+        self.root.update()
+        self.assertEqual(app.quick_btn.master.pack_slaves(),
+                         [app.report_btn, app.erase_btn, app.quick_btn, app.enter_btn])
 
     def test_page_buttons_only_on_auto_scan(self):
         app = self.open()
@@ -581,10 +582,15 @@ class AutoScanWindowTests(unittest.TestCase):
         self.assertEqual(str(car.cget("textvariable")), str(app.info_vars["brand"]))
         self.assertIs(vin.master, car.master)
         self.assertEqual((vin.pack_info()["side"], car.pack_info()["side"]), ("top", "top"))
-        self.assertIn("Toyota", car.cget("text") or app.info_vars["brand"].get())
-        self.assertIn("2002", app.info_vars["brand"].get())
+        self.assertEqual(app.info_vars["vin"].get(), app.tr("footer.vin", vin=app.info["vin"]))
+        self.assertEqual(app.info_vars["brand"].get(), app.tr("footer.info", car="Toyota / 2002"))
         self.assertIs(app.footer_info.master, app.footer_bar)                # in the footer
-        self.assertIn(app.tr("footer.mil", value=""), app.info_vars["mil"].get())
+        self.assertEqual(app.footer_info.winfo_children(), [vin.master])     # nothing else
+        # the header path: make > year > page, following the page
+        self.assertEqual(app.path_var.get(), "Toyota > 2002 > " + app.tr("menu.auto_scan"))
+        app.show_page("units")
+        self.assertTrue(app.path_var.get().endswith(app.tr("menu.units")))
+        app.show_page("auto_scan")
         # the protocol moved into the VCI hover text
         self.assertIn(app.info["protocol"], app.status_icons.tips["vci"].text)
 
@@ -609,16 +615,13 @@ class AutoScanWindowTests(unittest.TestCase):
                         bar = app.footer_bar
                         for w in (app.footer_vin, app.footer_car):
                             self.assertGreaterEqual(w.winfo_width(), w.winfo_reqwidth(), where)
-                        buttons = [app.esc_btn] + (list(app.page_buttons.winfo_children())
+                        buttons = [app.esc_btn] + (app.page_buttons.pack_slaves()
                                                    if key == "auto_scan" else [])
                         for b in buttons:
                             self.assertGreaterEqual(b.winfo_width(), b.winfo_reqwidth(), where)
                             x = b.winfo_rootx() - bar.winfo_rootx()
                             self.assertGreaterEqual(x, 0, where)
                             self.assertLessEqual(x + b.winfo_width(), bar.winfo_width(), where)
-                        if app.mil_label.winfo_manager():                   # never half shown
-                            self.assertGreaterEqual(app.mil_label.winfo_width(),
-                                                    app.mil_label.winfo_reqwidth(), where)
                         if key != "auto_scan":
                             self.assertFalse(app.footer_wrapped, where)     # only Back: one line
                             self.assertFits(app, key, where)
@@ -671,7 +674,9 @@ class AutoScanWindowTests(unittest.TestCase):
         lay = app.autoscan.topology.layout
         first_row = [n for n in lay.nodes if n.y == lay.nodes[0].y]
         self.assertEqual(first_row[0].x, max(n.x for n in first_row))
-        self.assertEqual(app.autoscan.tree["displaycolumns"][-1], "name")  # name on the right
+        first = app.autoscan.list.lines[app.autoscan.list.order[0]]
+        self.assertEqual(first.name.pack_info()["side"], "right")     # name on the right
+        self.assertEqual(first.arrow.pack_info()["side"], "left")     # the arrow on the left
         self.assertIn("2002", app.info_vars["brand"].get())
 
 

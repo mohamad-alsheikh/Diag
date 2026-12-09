@@ -633,5 +633,13 @@
   "pid.61": "عزم الدوران المطلوب من السائق",
   "pid.62": "عزم الدوران الفعلي للمحرك",
   "pid.63": "عزم الدوران المرجعي للمحرك",
-  "pid.A6": "عداد المسافة"
+  "pid.A6": "عداد المسافة",
+  "autoscan.fault_count": "عطل | {count}",
+  "autoscan.enter_unit": "فتح وحدة التحكم هذه",
+  "gearbox.automatic": "أوتوماتيك",
+  "gearbox.manual": "عادي (مانيوال)",
+  "gearbox.cvt": "CVT",
+  "gearbox.dct": "دبل كلتش",
+  "footer.vin": "رقم الهيكل: {vin}",
+  "footer.info": "المعلومات: {car}"
 }

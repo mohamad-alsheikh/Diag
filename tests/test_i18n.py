@@ -19,7 +19,7 @@ from cardiag.settings import load_settings, save_settings
 ROOT = Path(__file__).resolve().parent.parent
 PREFIXES = ("app|lang|bar|device|tab|vehicle|mil|ecu|kind|codes|live|log|status|dialog|"
             "battery|interval|clear|report|errors|unit|modules|search|home|session|summary|connect|vin|"
-            "menu|autoscan|action|erase|header|footer|unitpage|ident")
+            "menu|autoscan|action|erase|header|footer|unitpage|ident|gearbox")
 KEY_IN_CODE = re.compile(r"""["']((?:%s)\.[a-z0-9_.]*[a-z0-9_])["']""" % PREFIXES)
 
 

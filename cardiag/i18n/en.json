@@ -633,5 +633,13 @@
   "pid.61": "Driver demand torque",
   "pid.62": "Actual engine torque",
   "pid.63": "Engine reference torque",
-  "pid.A6": "Odometer"
+  "pid.A6": "Odometer",
+  "autoscan.fault_count": "Fault | {count}",
+  "autoscan.enter_unit": "Open this control unit",
+  "gearbox.automatic": "Automatic",
+  "gearbox.manual": "Manual",
+  "gearbox.cvt": "CVT",
+  "gearbox.dct": "Dual clutch",
+  "footer.vin": "VIN: {vin}",
+  "footer.info": "Info: {car}"
 }
