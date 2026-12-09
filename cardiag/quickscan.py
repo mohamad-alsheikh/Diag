@@ -229,6 +229,7 @@ class SystemRow:
     obd_count: int | None = None     # codes seen through OBD2 (None: not read / no OBD2)
     module_count: int | None = None  # codes seen by the module scan
     mil_on: bool = False             # its check-engine light is on (OBD2 PID 01)
+    full_name: str = ""              # long name with the short one, for the List
 
     @property
     def key(self) -> str:
@@ -277,8 +278,11 @@ def build_summary(info: dict | None, dtcs, obd_error_key: str | None,
         if d.ecu_id not in known:                  # answered codes only, not on connect
             known.add(d.ecu_id)
             ecus.append((d.ecu_id, None, None, 0))
+    full: dict[int, str] = {}
     for ecu_id, name, role, _ in ecus:
         label = module_label(ecu_id, name, role, tr).rsplit(" [", 1)[0]
+        full[ecu_id] = (label if name or not role or not tr.has(f"ecu.{role}_full")
+                        else tr(f"ecu.{role}_full"))
         if dtcs is None:
             if obd_error_key == "codes_no_response":
                 result = SYS_NO_ANSWER
@@ -340,6 +344,12 @@ def build_summary(info: dict | None, dtcs, obd_error_key: str | None,
                                       m_result, m_n, m_note, m_answered, module_uid=m.uid,
                                       codes=merge_codes(m_codes, ecu_id=m.uid),
                                       module_count=m_n))
+    for row in summary.rows:
+        if row.module_uid is not None and brand is not None:
+            m = next((m for m in brand.modules if m.uid == row.module_uid), None)
+            row.full_name = m.full_name(tr.lang) if m else row.name
+        else:
+            row.full_name = full.get(row.obd_ecu, row.name)
     # only after the codes were read: before a scan nothing is shown
     mil_ecu = _mil_ecu(info) if dtcs is not None else None
     if mil_ecu is not None:

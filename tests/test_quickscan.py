@@ -420,3 +420,25 @@ class WarningLightTests(unittest.TestCase):
                 "mil_ecu": 0x7E8}
         summary = qs.build_summary(info, None, None, None, None, Translator("en"))
         self.assertFalse(any(r.mil_on for r in summary.rows))
+
+
+class FullNameTests(unittest.TestCase):
+    """The Auto scan List shows each unit's long name with its short name."""
+
+    def test_brand_modules_have_full_names_in_both_languages(self):
+        brand = load_brand("toyota")
+        for m in brand.modules:
+            for lang in ("en", "ar"):
+                full = m.full_name(lang)
+                self.assertTrue(full.endswith(")"), (m.key, lang, full))
+                self.assertNotEqual(full, m.name(lang), (m.key, lang))
+
+    def test_obd2_units_without_brand_data(self):
+        info = {"ecus": [(0x7E8, None, "engine", 10), (0x7E9, None, "transmission", 4),
+                         (0x7EA, None, None, 1)]}
+        for lang in ("en", "ar"):
+            tr = Translator(lang)
+            rows = {r.target: r for r in qs.build_summary(info, [], None, None, None, tr).rows}
+            self.assertEqual(rows[0x7E8].full_name, tr("ecu.engine_full"))
+            self.assertEqual(rows[0x7E9].full_name, tr("ecu.transmission_full"))
+            self.assertEqual(rows[0x7EA].full_name, rows[0x7EA].name)   # no long name known

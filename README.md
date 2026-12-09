@@ -185,8 +185,10 @@ click **Connect**, then **Continue**.
   * **Auto scan** has two views of that list. **Topology** draws each
     control unit as a box under an "OBD" box: green = no codes, red = codes
     (with the count in a bubble), grey = no answer, orange = could not read,
-    blue = not scanned. **List** shows one large row per unit: its name
-    first, then the result and the number of codes. The total number of
+    blue = not scanned. **List** shows one large row per unit: its full
+    name with the short name in brackets (for example "Engine Control Module
+    (ECM)"), then the result (a red triangle when it has codes) and the
+    number of codes. A brand file gives the long name as `full`. The total number of
     codes and the scan progress are at the top right.
     "No answer" does not mean the car has no such system.
   * A **yellow engine symbol** next to the engine control unit (in both

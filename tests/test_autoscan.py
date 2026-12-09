@@ -411,6 +411,12 @@ class AutoScanWindowTests(unittest.TestCase):
         page.show_view("list")
         self.root.update()
         self.assertEqual(page.tree["displaycolumns"][0], "name")   # the unit's name first
+        # no Address column; the full name with the short one; a red triangle
+        self.assertEqual(list(page.tree["columns"]), ["name", "result", "codes"])
+        self.assertEqual(page.tree.set(engine.key, "name"), "Engine Control Module (ECM)")
+        self.assertTrue(page.tree.set(engine.key, "result").startswith("▲"))
+        cluster_row = next(r for r in summary.rows if r.result == qs.SYS_NO_ANSWER)
+        self.assertEqual(page.tree.set(cluster_row.key, "name"), cluster_row.full_name)
         page.tree.selection_set(engine.key)
         self.root.update()
         self.assertEqual(page.topology.selected, engine.key)

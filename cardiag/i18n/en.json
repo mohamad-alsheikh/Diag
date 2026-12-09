@@ -72,7 +72,6 @@
   "status.stopping": "Stopping after the current step...",
   "summary.col_result": "Result",
   "summary.col_system": "System",
-  "summary.col_address": "Address",
   "summary.col_codes": "Codes",
   "summary.no_systems": "No system yet. Connect, then press Fault Scan.",
   "summary.not_scanned_yet": "Not scanned yet.",
@@ -171,6 +170,8 @@
 
   "ecu.engine": "Engine (ECM)",
   "ecu.transmission": "Transmission (TCM)",
+  "ecu.engine_full": "Engine Control Module (ECM)",
+  "ecu.transmission_full": "Transmission Control Module (TCM)",
   "ecu.hybrid": "Hybrid / other",
   "ecu.generic": "Module",
 

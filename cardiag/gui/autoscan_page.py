@@ -1,7 +1,7 @@
 """The Auto scan page of step 3: two views of the same list of control units.
 
   * Topology: every control unit as a coloured box under the OBD box.
-  * List: one row per control unit (name, result, codes, address), large
+  * List: one row per control unit (full name, result, codes), large
     and easy to read. A click opens the unit's fault codes.
 
 There is ONE list: a unit that answers OBD2 and the module scan (e.g. the
@@ -31,10 +31,10 @@ from .widgets import MUTED
 TOPOLOGY, LIST = "topology", "list"
 FONT = ("Segoe UI", 10)
 FONT_BOLD = ("Segoe UI", 10, "bold")
-ROW_FONT = ("Segoe UI", 13)
-ROW_FONT_BOLD = ("Segoe UI", 13, "bold")
+ROW_FONT = ("Segoe UI", 15)
+ROW_FONT_BOLD = ("Segoe UI", 15, "bold")
 WARNING_RED = "#b71c1c"
-RESULT_MARKS = {SYS_OK: "✔", SYS_FAULTS: "✖", SYS_ERROR: "!"}
+RESULT_MARKS = {SYS_OK: "✔", SYS_FAULTS: "▲", SYS_ERROR: "!"}
 RESULT_FG = {SYS_OK: "#15803d", SYS_FAULTS: WARNING_RED, SYS_ERROR: "#b45309"}
 
 
@@ -53,8 +53,8 @@ class AutoScanPage(ttk.Frame):
         head.pack(fill="x")
         style = ttk.Style()
         style.configure("View.Toolbutton", font=FONT_BOLD, padding=(16, 5))
-        style.configure("Units.Treeview", font=ROW_FONT, rowheight=40)
-        style.configure("Units.Treeview.Heading", font=("Segoe UI", 11, "bold"), padding=(6, 6))
+        style.configure("Units.Treeview", font=ROW_FONT, rowheight=48)
+        style.configure("Units.Treeview.Heading", font=("Segoe UI", 12, "bold"), padding=(6, 7))
         for key in (TOPOLOGY, LIST):
             ttk.Radiobutton(head, text=tr.ui(tr(f"autoscan.{key}")), value=key,
                             variable=self.view, style="View.Toolbutton",
@@ -90,10 +90,9 @@ class AutoScanPage(ttk.Frame):
         self.list_frame = ttk.Frame(body)
         self.tree = app._make_tree(self.list_frame, [
             # widths for the smallest window; the name column takes any extra room
-            ("name", "autoscan.col_unit", 330, "text", True),
-            ("result", "summary.col_result", 165, "text", False),
-            ("codes", "summary.col_codes", 70, "center", False),
-            ("address", "summary.col_address", 170, "text", False)], style="Units.Treeview")
+            ("name", "autoscan.col_unit", 400, "text", True),
+            ("result", "summary.col_result", 210, "text", False),
+            ("codes", "summary.col_codes", 90, "center", False)], style="Units.Treeview")
         t = self.tree
         for result, color in RESULT_FG.items():
             t.tag_configure(result, foreground=color)
@@ -157,7 +156,7 @@ class AutoScanPage(ttk.Frame):
         self.rows = {}
         if not summary.rows:
             tree.insert("", "end", iid="empty", tags=("silent",),
-                        values=app._row(tr("summary.no_systems"), "", "", ""))
+                        values=app._row(tr("summary.no_systems"), "", ""))
         for i, r in enumerate(summary.rows):
             mark = RESULT_MARKS.get(r.result, "—")
             text = tr(f"summary.result.{r.result}")
@@ -166,7 +165,7 @@ class AutoScanPage(ttk.Frame):
             if i % 2:
                 tags.append("odd")
             tree.insert("", "end", iid=r.key, tags=tuple(tags),
-                        values=app._row(r.name, f"{mark}  {text}", count, r.address))
+                        values=app._row(r.full_name or r.name, f"{mark}  {text}", count))
             self.rows[r.key] = r
         self.mil_key = next((r.key for r in summary.rows if r.mil_on), None)
         self.after_idle(self._place_mil)
