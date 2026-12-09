@@ -2,26 +2,25 @@
 
 When NHTSA does not know the car (a European or Gulf car, say), the
 technician picks the model from the make's list for that year, then the
-engine from that model's list, or types the values. The lists come from the
-vPIC file on this computer (vpic/catalog.py). Checking the values is done in
+engine from that model's list, or types the values. The lists are our Gulf
+list and NHTSA's vPIC file on this computer, merged in vehicle_lists.py. Checking the values is done in
 vehicle_ident.tech_ident(), so it can be tested without a window. This file
 only lays out the fields (mirrored in Arabic).
 """
 
 from __future__ import annotations
 
-import logging
 import sqlite3
 import tkinter as tk
 from tkinter import ttk
 
 from ..i18n import Translator
-from ..presentation import engine_option_text
+from ..presentation import engine_choice_text
 from ..vehicle_ident import FORM_FIELDS, FUELS, VehicleIdent, form_values, tech_ident
-from ..vpic.catalog import EngineOption, VpicCatalog
+from ..vehicle_lists import EngineChoice, ModelLists
+from ..vpic.catalog import VpicCatalog
 from .report_form import ERROR_COLOR, HINT_COLOR
 
-log = logging.getLogger("cardiag.gui.vehicle_form")
 
 ROWS = ("make", "year", "model", "engine", "size", "cylinders", "engine_code", "fuel")
 FUEL_KEYS = tuple(FUELS)                 # "" first: not known
@@ -30,13 +29,13 @@ FUEL_KEYS = tuple(FUELS)                 # "" first: not known
 class VehicleForm(tk.Toplevel):
     def __init__(self, parent, tr: Translator, vin: str,
                  ident: VehicleIdent | None, make: str | None, year: int | None,
-                 catalog: VpicCatalog | None = None):
+                 lists: ModelLists | None = None):
         super().__init__(parent)
         self.tr = tr
         self.vin = vin
-        self.catalog = catalog
+        self.lists = lists if lists is not None else ModelLists(None)
         self.result: tuple[VehicleIdent | None] | None = None   # None: cancelled
-        self.engines: list[EngineOption] = []
+        self.engines: list[EngineChoice] = []
         self.withdraw()
         self.title(tr("ident.form_title"))
         self.transient(parent.winfo_toplevel())
@@ -76,8 +75,9 @@ class VehicleForm(tk.Toplevel):
                 widget.bind("<Return>", lambda e: self.load_engines())
             elif field == "engine":
                 var = tk.StringVar()
+                # wide: a line has size, cylinders, code and its list
                 widget = ttk.Combobox(grid, textvariable=var, state="readonly",
-                                      width=34, justify=justify)
+                                      width=56, justify=justify)
                 widget.bind("<<ComboboxSelected>>", lambda e: self.pick_engine())
             else:
                 var = tk.StringVar(value=values[field])
@@ -142,12 +142,7 @@ class VehicleForm(tk.Toplevel):
         if (make, year) == self._list_key:
             return
         self._list_key = (make, year)
-        models: list[str] = []
-        if self.catalog is not None and make:
-            try:
-                models = self.catalog.models_for(make, year)
-            except sqlite3.Error:
-                log.exception("Model list failed")
+        models = self.lists.models_for(make, year) if make else []
         self.widgets["model"].configure(values=models)
         self._engine_key = None
         self.load_engines()
@@ -159,22 +154,17 @@ class VehicleForm(tk.Toplevel):
         if key == self._engine_key:
             return
         self._engine_key = key
-        self.engines = []
-        if self.catalog is not None and make and model:
-            try:
-                self.engines = self.catalog.engines_for(make, model, self._year())
-            except sqlite3.Error:
-                log.exception("Engine list failed")
-        lines = [engine_option_text(o, self.tr) for o in self.engines]
+        self.engines = (self.lists.engines_for(make, model, self._year())
+                        if make and model else [])
+        lines = [engine_choice_text(c, self.tr) for c in self.engines]
         lines.append(self.tr("ident.engine_other"))
         self.widgets["engine"].configure(values=[self.tr.ui(t) for t in lines])
         self.vars["engine"].set("")
-        if self.catalog is None:
-            self._show_hint("ident.lists_missing")
-        elif not self.widgets["model"].cget("values"):
-            self._show_hint("ident.lists_none")
-        else:
+        if self.widgets["model"].cget("values"):
             self._show_hint(None)
+        else:
+            self._show_hint("ident.lists_none" if self.lists.has_nhtsa
+                            else "ident.lists_missing")
 
     def pick_engine(self):
         """Fill size, cylinders, engine code and fuel from the chosen line.
@@ -183,7 +173,7 @@ class VehicleForm(tk.Toplevel):
         if not 0 <= index < len(self.engines):
             self.widgets["size"].focus_set()
             return
-        option = self.engines[index]
+        option = self.engines[index].option
         ident = VehicleIdent(vin="", source="", engine_model=option.engine_model,
                              displacement_l=option.displacement_l,
                              cylinders=option.cylinders, fuel=option.fuel,
@@ -241,7 +231,7 @@ def ask_vehicle(parent, tr: Translator, vin: str, ident: VehicleIdent | None,
     except (OSError, sqlite3.Error):
         catalog = None
     try:
-        return VehicleForm(parent, tr, vin, ident, make, year, catalog).show()
+        return VehicleForm(parent, tr, vin, ident, make, year, ModelLists(catalog)).show()
     finally:
         if catalog is not None:
             catalog.close()

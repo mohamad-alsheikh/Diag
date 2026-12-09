@@ -113,7 +113,9 @@ reprogram a module.
    `cardiag/data/brands/*.json` every module and data identifier needs `source`
    and `verified`. New entries are `"verified": false`. Only set `true` when the
    user says they confirmed it on a car, and give the `source`. A test asserts
-   that no Toyota entry is verified.
+   that no Toyota entry is verified. The same holds for every engine line in
+   `cardiag/data/vehicles/gulf.json` (the Gulf model and engine list, a draft
+   with `"source": "draft"`); `tests/test_gulf_list.py` checks it.
 4. **Privacy.** `logs/` holds raw traffic, VINs and customer car data: never
    commit it, and don't paste VINs into commits, PRs or issues. The PDF asks
    before including the VIN; keep that. The VIN is decoded on this computer
@@ -151,8 +153,10 @@ Paths in this section are relative to `cardiag/`.
   NHTSA's code; `tests/test_vpic.py` compares it with recorded NHTSA answers
   when the real file is installed, and with a made-up dump otherwise.
 - When NHTSA does not know the car, the technician picks or types the model and
-  engine on step 2 (`gui/vehicle_form.py`, lists from `vpic/catalog.py`,
-  checks in `vehicle_ident.tech_ident`). That entry has `source="tech"`, is
+  engine on step 2 (`gui/vehicle_form.py`; lists from `vehicle_lists.py`,
+  which merges our Gulf list `data/vehicles/gulf.json` with NHTSA's
+  `vpic/catalog.py`; checks in `vehicle_ident.tech_ident`). The Gulf list
+  covers all common brands, not one brand. That entry has `source="tech"`, is
   shown as "Entered by the technician", and lives in `App.tech_ident` for the
   session only: never write it (or the VIN) to disk.
 

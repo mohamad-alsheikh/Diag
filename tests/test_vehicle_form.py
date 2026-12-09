@@ -4,15 +4,19 @@ NHTSA's lists from the made-up vPIC file (tests/vpic_fixture.py). All VINs
 here are made up.
 """
 
+import json
+import os
 import tempfile
 import unittest
 from datetime import date
 
 from cardiag.i18n import Translator
-from cardiag.presentation import engine_option_text, ident_engine_text, ident_source_text
+from cardiag.presentation import (engine_choice_text, engine_option_text, ident_engine_text,
+                                  ident_source_text)
 from cardiag.report import SessionSnapshot, build_report
 from cardiag.vehicle_ident import (FOUND, NOT_FOUND, SRC_LOCAL, SRC_TECH, VehicleIdent,
                                    form_values, identify_offline, tech_ident)
+from cardiag.vehicle_lists import ORIGIN_GULF, ORIGIN_NHTSA, EngineChoice, GulfList, ModelLists
 from cardiag.vpic.catalog import EngineOption, VpicCatalog
 
 try:
@@ -26,6 +30,26 @@ VIN = fx.with_check_digit("ZZTA1CK40J0000001")
 TODAY = date(2026, 12, 9)
 EMPTY = {"make": "", "model": "", "year": "", "size": "", "cylinders": "",
          "engine_code": "", "fuel": ""}
+
+
+# a made-up Gulf list for the made-up make of tests/vpic_fixture.py
+GULF = {"makes": {"TESTMAKE": [
+    {"name": "Roadster", "from": 2015, "to": None, "engines": [
+        {"l": "1.2", "cyl": 3, "code": "ZZ12", "fuel": "gasoline", "source": "test",
+         "verified": False},
+        # the same engine as NHTSA's: shown once, as the Gulf line
+        {"l": "2.5", "cyl": None, "code": "ZZ25", "fuel": "hybrid", "source": "test",
+         "verified": True}]},
+    {"name": "Desert", "from": 2016, "to": 2020, "engines": [
+        {"l": "4.0", "cyl": 6, "code": None, "fuel": "diesel", "from": 2018,
+         "source": "test", "verified": False}]}]}}
+
+
+def gulf_list(folder):
+    path = os.path.join(folder, "gulf.json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(GULF, f)
+    return GulfList(path)
 
 
 def form(**values):
@@ -118,11 +142,58 @@ class TechIdentTests(unittest.TestCase):
         self.assertEqual((res.status, res.ident), (NOT_FOUND, None))
 
 
+class ModelListTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.catalog = VpicCatalog(fx.build_db(cls.tmp.name))
+        cls.gulf = gulf_list(cls.tmp.name)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.catalog.close()
+        cls.tmp.cleanup()
+
+    def test_gulf_list_by_year(self):
+        self.assertEqual(self.gulf.models_for("testmake", 2016), ["Roadster", "Desert"])
+        self.assertEqual(self.gulf.models_for("TEST MAKE", 2021), ["Roadster"])
+        self.assertEqual(self.gulf.models_for("Other", 2018), [])
+        self.assertEqual(self.gulf.engines_for("TESTMAKE", "desert", 2017), [])
+        diesel = self.gulf.engines_for("TESTMAKE", "Desert", 2018)[0]
+        self.assertEqual((diesel.option.displacement_l, diesel.option.fuel), ("4.0", "Diesel"))
+        self.assertEqual((diesel.origin, diesel.verified), (ORIGIN_GULF, False))
+
+    def test_merged_with_nhtsa(self):
+        lists = ModelLists(self.catalog, self.gulf)
+        self.assertTrue(lists.has_nhtsa)
+        self.assertEqual(lists.models_for("TESTMAKE", 2018), ["Desert", "Hauler", "Roadster"])
+        roadster = lists.engines_for("TESTMAKE", "Roadster", 2018)
+        self.assertEqual([c.option.engine_model for c in roadster], ["ZZ12", "ZZ25"])
+        self.assertEqual({c.origin for c in roadster}, {ORIGIN_GULF})
+        hauler = lists.engines_for("TESTMAKE", "Hauler", 2018)
+        self.assertEqual({c.origin for c in hauler}, {ORIGIN_NHTSA})
+        self.assertEqual(len(hauler), 3)
+
+    def test_without_nhtsa(self):
+        lists = ModelLists(None, self.gulf)
+        self.assertFalse(lists.has_nhtsa)
+        self.assertEqual(lists.models_for("TESTMAKE", 2018), ["Desert", "Roadster"])
+        self.assertEqual(lists.models_for(None, 2018), [])
+
+    def test_engine_line_names_its_list(self):
+        tr = Translator("ar")
+        line = engine_choice_text(EngineChoice(EngineOption("1.6", 4), ORIGIN_NHTSA), tr)
+        self.assertIn("NHTSA", line)
+        line = engine_choice_text(EngineChoice(EngineOption("1.6", 4), ORIGIN_GULF), tr)
+        self.assertIn(tr("ident.origin_gulf"), line)
+
+
 class VehicleFormTests(WindowTestBase):
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
         cls.catalog = VpicCatalog(fx.build_db(cls.tmp.name))
+        cls.gulf = gulf_list(cls.tmp.name)
 
     @classmethod
     def tearDownClass(cls):
@@ -131,13 +202,14 @@ class VehicleFormTests(WindowTestBase):
 
     def window(self, ident=None, make="TESTMAKE", year=2018, lang="en", catalog=True):
         from cardiag.gui.vehicle_form import VehicleForm
-        return VehicleForm(self.root, Translator(lang), VIN, ident, make, year,
-                           self.catalog if catalog else None)
+        lists = ModelLists(self.catalog if catalog else None, self.gulf)
+        return VehicleForm(self.root, Translator(lang), VIN, ident, make, year, lists)
 
     def test_pick_model_then_engine(self):
         for lang in ("en", "ar"):
             w = self.window(lang=lang)
-            self.assertEqual(list(w.widgets["model"].cget("values")), ["Hauler", "Roadster"])
+            self.assertEqual(list(w.widgets["model"].cget("values")),
+                             ["Desert", "Hauler", "Roadster"])
             w.vars["model"].set("Hauler")
             w.load_engines()
             engines = w.widgets["engine"].cget("values")
@@ -152,6 +224,19 @@ class VehicleFormTests(WindowTestBase):
             ident = w.result[0]
             self.assertEqual((ident.source, ident.model, ident.year), (SRC_TECH, "Hauler", 2018))
             self.assertTrue(ident.hybrid)
+
+    def test_gulf_engines_come_first_with_their_origin(self):
+        w = self.window()
+        w.vars["model"].set("Roadster")
+        w.load_engines()
+        lines = w.widgets["engine"].cget("values")
+        self.assertEqual(len(lines), 3)                   # 1.2, 2.5 (once), Other
+        self.assertIn("ZZ12", lines[0])
+        self.assertIn(w.tr("ident.origin_gulf"), lines[0])
+        self.assertIn(w.tr("ident.origin_gulf_checked"), lines[1])
+        w.widgets["engine"].current(0)
+        w.pick_engine()
+        self.assertEqual((w.vars["size"].get(), w.vars["cylinders"].get()), ("1.2", "3"))
 
     def test_other_engine_is_typed(self):
         w = self.window()

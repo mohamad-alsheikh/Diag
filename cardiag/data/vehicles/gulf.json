@@ -1,0 +1,962 @@
+{
+  "_about": "Models and engines sold in the Gulf (GCC) since about 2010, for the 'Model and engine' window on step 2. They help the technician when NHTSA's US/Canada data does not know the car. One line per engine: l = size in litres, cyl = cylinders, code = engine code (null when not sure), fuel = gasoline/diesel/hybrid/electric, from/to = model years (inclusive; to null = still sold).",
+  "_source": "draft = first draft written by the coding assistant from general public knowledge (2026-12-10). Not checked against any official list; codes, sizes and years may be wrong.",
+  "_license": "Our own data (no third-party source copied).",
+  "_verified": "verified = true only after the technician confirmed the line on a real car with this program. Every line starts as false.",
+  "makes": {
+    "Toyota": [
+      {"name": "Land Cruiser", "from": 2008, "to": null, "engines": [
+        {"l": "4.0", "cyl": 6, "code": "1GR-FE", "fuel": "gasoline", "to": 2021, "source": "draft", "verified": false},
+        {"l": "4.6", "cyl": 8, "code": "1UR-FE", "fuel": "gasoline", "from": 2012, "to": 2021, "source": "draft", "verified": false},
+        {"l": "5.7", "cyl": 8, "code": "3UR-FE", "fuel": "gasoline", "to": 2021, "source": "draft", "verified": false},
+        {"l": "4.5", "cyl": 8, "code": "1VD-FTV", "fuel": "diesel", "to": 2021, "source": "draft", "verified": false},
+        {"l": "3.5", "cyl": 6, "code": "V35A-FTS", "fuel": "gasoline", "from": 2022, "source": "draft", "verified": false},
+        {"l": "4.0", "cyl": 6, "code": "1GR-FE", "fuel": "gasoline", "from": 2022, "source": "draft", "verified": false},
+        {"l": "3.3", "cyl": 6, "code": "F33A-FTV", "fuel": "diesel", "from": 2022, "source": "draft", "verified": false}
+      ]},
+      {"name": "Land Cruiser 70", "from": 2010, "to": null, "engines": [
+        {"l": "4.0", "cyl": 6, "code": "1GR-FE", "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "4.2", "cyl": 6, "code": "1HZ", "fuel": "diesel", "source": "draft", "verified": false},
+        {"l": "4.5", "cyl": 8, "code": "1VD-FTV", "fuel": "diesel", "source": "draft", "verified": false},
+        {"l": "2.8", "cyl": 4, "code": "1GD-FTV", "fuel": "diesel", "from": 2023, "source": "draft", "verified": false}
+      ]},
+      {"name": "Land Cruiser Prado", "from": 2010, "to": null, "engines": [
+        {"l": "2.7", "cyl": 4, "code": "2TR-FE", "fuel": "gasoline", "to": 2023, "source": "draft", "verified": false},
+        {"l": "4.0", "cyl": 6, "code": "1GR-FE", "fuel": "gasoline", "to": 2023, "source": "draft", "verified": false},
+        {"l": "3.0", "cyl": 4, "code": "1KD-FTV", "fuel": "diesel", "to": 2015, "source": "draft", "verified": false},
+        {"l": "2.8", "cyl": 4, "code": "1GD-FTV", "fuel": "diesel", "from": 2016, "source": "draft", "verified": false},
+        {"l": "2.4", "cyl": 4, "code": "T24A-FTS", "fuel": "gasoline", "from": 2024, "source": "draft", "verified": false}
+      ]},
+      {"name": "Hilux", "from": 2010, "to": null, "engines": [
+        {"l": "2.0", "cyl": 4, "code": "1TR-FE", "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "2.7", "cyl": 4, "code": "2TR-FE", "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "4.0", "cyl": 6, "code": "1GR-FE", "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "2.5", "cyl": 4, "code": "2KD-FTV", "fuel": "diesel", "to": 2015, "source": "draft", "verified": false},
+        {"l": "3.0", "cyl": 4, "code": "1KD-FTV", "fuel": "diesel", "to": 2015, "source": "draft", "verified": false},
+        {"l": "2.4", "cyl": 4, "code": "2GD-FTV", "fuel": "diesel", "from": 2016, "source": "draft", "verified": false},
+        {"l": "2.8", "cyl": 4, "code": "1GD-FTV", "fuel": "diesel", "from": 2016, "source": "draft", "verified": false}
+      ]},
+      {"name": "Fortuner", "from": 2010, "to": null, "engines": [
+        {"l": "2.7", "cyl": 4, "code": "2TR-FE", "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "4.0", "cyl": 6, "code": "1GR-FE", "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "2.8", "cyl": 4, "code": "1GD-FTV", "fuel": "diesel", "from": 2016, "source": "draft", "verified": false}
+      ]},
+      {"name": "FJ Cruiser", "from": 2010, "to": 2022, "engines": [
+        {"l": "4.0", "cyl": 6, "code": "1GR-FE", "fuel": "gasoline", "source": "draft", "verified": false}
+      ]},
+      {"name": "Sequoia", "from": 2010, "to": 2022, "engines": [
+        {"l": "5.7", "cyl": 8, "code": "3UR-FE", "fuel": "gasoline", "source": "draft", "verified": false}
+      ]},
+      {"name": "Camry", "from": 2010, "to": null, "engines": [
+        {"l": "2.4", "cyl": 4, "code": "2AZ-FE", "fuel": "gasoline", "to": 2011, "source": "draft", "verified": false},
+        {"l": "2.5", "cyl": 4, "code": "2AR-FE", "fuel": "gasoline", "from": 2012, "to": 2017, "source": "draft", "verified": false},
+        {"l": "3.5", "cyl": 6, "code": "2GR-FE", "fuel": "gasoline", "to": 2017, "source": "draft", "verified": false},
+        {"l": "2.5", "cyl": 4, "code": "2AR-FXE", "fuel": "hybrid", "from": 2012, "to": 2017, "source": "draft", "verified": false},
+        {"l": "2.5", "cyl": 4, "code": "A25A-FKS", "fuel": "gasoline", "from": 2018, "source": "draft", "verified": false},
+        {"l": "3.5", "cyl": 6, "code": "2GR-FKS", "fuel": "gasoline", "from": 2018, "to": 2024, "source": "draft", "verified": false},
+        {"l": "2.5", "cyl": 4, "code": "A25A-FXS", "fuel": "hybrid", "from": 2018, "source": "draft", "verified": false}
+      ]},
+      {"name": "Avalon", "from": 2010, "to": 2022, "engines": [
+        {"l": "3.5", "cyl": 6, "code": "2GR-FE", "fuel": "gasoline", "to": 2018, "source": "draft", "verified": false},
+        {"l": "3.5", "cyl": 6, "code": "2GR-FKS", "fuel": "gasoline", "from": 2019, "source": "draft", "verified": false}
+      ]},
+      {"name": "Corolla", "from": 2010, "to": null, "engines": [
+        {"l": "1.6", "cyl": 4, "code": "1ZR-FE", "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "1.8", "cyl": 4, "code": "2ZR-FE", "fuel": "gasoline", "to": 2019, "source": "draft", "verified": false},
+        {"l": "2.0", "cyl": 4, "code": "M20A-FKS", "fuel": "gasoline", "from": 2020, "source": "draft", "verified": false},
+        {"l": "1.8", "cyl": 4, "code": "2ZR-FXE", "fuel": "hybrid", "from": 2020, "source": "draft", "verified": false}
+      ]},
+      {"name": "Yaris", "from": 2010, "to": null, "engines": [
+        {"l": "1.3", "cyl": 4, "code": "2NZ-FE", "fuel": "gasoline", "to": 2013, "source": "draft", "verified": false},
+        {"l": "1.5", "cyl": 4, "code": "1NZ-FE", "fuel": "gasoline", "to": 2017, "source": "draft", "verified": false},
+        {"l": "1.3", "cyl": 4, "code": "1NR-FE", "fuel": "gasoline", "from": 2014, "source": "draft", "verified": false},
+        {"l": "1.5", "cyl": 4, "code": "2NR-FE", "fuel": "gasoline", "from": 2018, "source": "draft", "verified": false}
+      ]},
+      {"name": "RAV4", "from": 2010, "to": null, "engines": [
+        {"l": "2.4", "cyl": 4, "code": "2AZ-FE", "fuel": "gasoline", "to": 2012, "source": "draft", "verified": false},
+        {"l": "3.5", "cyl": 6, "code": "2GR-FE", "fuel": "gasoline", "to": 2012, "source": "draft", "verified": false},
+        {"l": "2.5", "cyl": 4, "code": "2AR-FE", "fuel": "gasoline", "from": 2013, "to": 2018, "source": "draft", "verified": false},
+        {"l": "2.5", "cyl": 4, "code": "A25A-FKS", "fuel": "gasoline", "from": 2019, "source": "draft", "verified": false},
+        {"l": "2.5", "cyl": 4, "code": "A25A-FXS", "fuel": "hybrid", "from": 2019, "source": "draft", "verified": false}
+      ]},
+      {"name": "Hiace", "from": 2010, "to": null, "engines": [
+        {"l": "2.7", "cyl": 4, "code": "2TR-FE", "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "2.5", "cyl": 4, "code": "2KD-FTV", "fuel": "diesel", "to": 2019, "source": "draft", "verified": false},
+        {"l": "3.0", "cyl": 4, "code": "1KD-FTV", "fuel": "diesel", "to": 2019, "source": "draft", "verified": false},
+        {"l": "3.5", "cyl": 6, "code": "7GR-FKS", "fuel": "gasoline", "from": 2019, "source": "draft", "verified": false},
+        {"l": "2.8", "cyl": 4, "code": "1GD-FTV", "fuel": "diesel", "from": 2019, "source": "draft", "verified": false}
+      ]},
+      {"name": "Innova", "from": 2016, "to": null, "engines": [
+        {"l": "2.7", "cyl": 4, "code": "2TR-FE", "fuel": "gasoline", "source": "draft", "verified": false}
+      ]},
+      {"name": "Rush", "from": 2018, "to": null, "engines": [
+        {"l": "1.5", "cyl": 4, "code": "2NR-VE", "fuel": "gasoline", "source": "draft", "verified": false}
+      ]}
+    ],
+    "Lexus": [
+      {"name": "LX", "from": 2010, "to": null, "engines": [
+        {"l": "5.7", "cyl": 8, "code": "3UR-FE", "fuel": "gasoline", "to": 2021, "source": "draft", "verified": false},
+        {"l": "3.5", "cyl": 6, "code": "V35A-FTS", "fuel": "gasoline", "from": 2022, "source": "draft", "verified": false}
+      ]},
+      {"name": "GX", "from": 2010, "to": null, "engines": [
+        {"l": "4.6", "cyl": 8, "code": "1UR-FE", "fuel": "gasoline", "to": 2023, "source": "draft", "verified": false},
+        {"l": "3.5", "cyl": 6, "code": "V35A-FTS", "fuel": "gasoline", "from": 2024, "source": "draft", "verified": false}
+      ]},
+      {"name": "ES", "from": 2010, "to": null, "engines": [
+        {"l": "3.5", "cyl": 6, "code": "2GR-FE", "fuel": "gasoline", "to": 2018, "source": "draft", "verified": false},
+        {"l": "2.5", "cyl": 4, "code": "2AR-FE", "fuel": "gasoline", "from": 2013, "to": 2018, "source": "draft", "verified": false},
+        {"l": "2.5", "cyl": 4, "code": "A25A-FKS", "fuel": "gasoline", "from": 2019, "source": "draft", "verified": false},
+        {"l": "3.5", "cyl": 6, "code": "2GR-FKS", "fuel": "gasoline", "from": 2019, "source": "draft", "verified": false},
+        {"l": "2.5", "cyl": 4, "code": "A25A-FXS", "fuel": "hybrid", "from": 2019, "source": "draft", "verified": false}
+      ]},
+      {"name": "RX", "from": 2010, "to": null, "engines": [
+        {"l": "3.5", "cyl": 6, "code": "2GR-FE", "fuel": "gasoline", "to": 2015, "source": "draft", "verified": false},
+        {"l": "3.5", "cyl": 6, "code": "2GR-FKS", "fuel": "gasoline", "from": 2016, "to": 2022, "source": "draft", "verified": false},
+        {"l": "3.5", "cyl": 6, "code": "2GR-FXS", "fuel": "hybrid", "from": 2016, "to": 2022, "source": "draft", "verified": false},
+        {"l": "2.4", "cyl": 4, "code": "T24A-FTS", "fuel": "gasoline", "from": 2023, "source": "draft", "verified": false}
+      ]},
+      {"name": "LS", "from": 2010, "to": null, "engines": [
+        {"l": "4.6", "cyl": 8, "code": "1UR-FSE", "fuel": "gasoline", "to": 2017, "source": "draft", "verified": false},
+        {"l": "3.5", "cyl": 6, "code": "V35A-FTS", "fuel": "gasoline", "from": 2018, "source": "draft", "verified": false}
+      ]}
+    ],
+    "Nissan": [
+      {"name": "Patrol", "from": 2010, "to": null, "engines": [
+        {"l": "5.6", "cyl": 8, "code": "VK56VD", "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "4.0", "cyl": 6, "code": "VQ40DE", "fuel": "gasoline", "from": 2014, "source": "draft", "verified": false},
+        {"l": "3.5", "cyl": 6, "code": "VR35DDTT", "fuel": "gasoline", "from": 2025, "source": "draft", "verified": false}
+      ]},
+      {"name": "Patrol Safari", "from": 2010, "to": 2023, "engines": [
+        {"l": "4.8", "cyl": 6, "code": "TB48DE", "fuel": "gasoline", "source": "draft", "verified": false}
+      ]},
+      {"name": "Patrol Pickup", "from": 2010, "to": null, "engines": [
+        {"l": "4.8", "cyl": 6, "code": "TB48DE", "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "4.2", "cyl": 6, "code": "TD42", "fuel": "diesel", "source": "draft", "verified": false}
+      ]},
+      {"name": "Sunny", "from": 2011, "to": null, "engines": [
+        {"l": "1.5", "cyl": 4, "code": "HR15DE", "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "1.6", "cyl": 4, "code": "HR16DE", "fuel": "gasoline", "from": 2020, "source": "draft", "verified": false}
+      ]},
+      {"name": "Altima", "from": 2010, "to": null, "engines": [
+        {"l": "2.5", "cyl": 4, "code": "QR25DE", "fuel": "gasoline", "to": 2018, "source": "draft", "verified": false},
+        {"l": "3.5", "cyl": 6, "code": "VQ35DE", "fuel": "gasoline", "to": 2018, "source": "draft", "verified": false},
+        {"l": "2.5", "cyl": 4, "code": "PR25DD", "fuel": "gasoline", "from": 2019, "source": "draft", "verified": false}
+      ]},
+      {"name": "Maxima", "from": 2010, "to": 2023, "engines": [
+        {"l": "3.5", "cyl": 6, "code": "VQ35DE", "fuel": "gasoline", "source": "draft", "verified": false}
+      ]},
+      {"name": "X-Trail", "from": 2010, "to": null, "engines": [
+        {"l": "2.5", "cyl": 4, "code": "QR25DE", "fuel": "gasoline", "to": 2021, "source": "draft", "verified": false},
+        {"l": "2.5", "cyl": 4, "code": "PR25DD", "fuel": "gasoline", "from": 2022, "source": "draft", "verified": false}
+      ]},
+      {"name": "Pathfinder", "from": 2010, "to": null, "engines": [
+        {"l": "4.0", "cyl": 6, "code": "VQ40DE", "fuel": "gasoline", "to": 2012, "source": "draft", "verified": false},
+        {"l": "3.5", "cyl": 6, "code": "VQ35DD", "fuel": "gasoline", "from": 2013, "source": "draft", "verified": false}
+      ]},
+      {"name": "Navara", "from": 2010, "to": null, "engines": [
+        {"l": "2.5", "cyl": 4, "code": "QR25DE", "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "2.5", "cyl": 4, "code": "YD25DDTi", "fuel": "diesel", "source": "draft", "verified": false}
+      ]},
+      {"name": "Kicks", "from": 2017, "to": null, "engines": [
+        {"l": "1.6", "cyl": 4, "code": "HR16DE", "fuel": "gasoline", "source": "draft", "verified": false}
+      ]},
+      {"name": "Urvan", "from": 2010, "to": null, "engines": [
+        {"l": "2.5", "cyl": 4, "code": "QR25DE", "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "3.0", "cyl": 4, "code": "ZD30", "fuel": "diesel", "source": "draft", "verified": false}
+      ]},
+      {"name": "Tiida", "from": 2010, "to": null, "engines": [
+        {"l": "1.6", "cyl": 4, "code": "HR16DE", "fuel": "gasoline", "source": "draft", "verified": false}
+      ]},
+      {"name": "Juke", "from": 2011, "to": null, "engines": [
+        {"l": "1.6", "cyl": 4, "code": "HR16DE", "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "1.6", "cyl": 4, "code": "MR16DDT", "fuel": "gasoline", "source": "draft", "verified": false}
+      ]}
+    ],
+    "Infiniti": [
+      {"name": "QX80", "from": 2011, "to": null, "engines": [
+        {"l": "5.6", "cyl": 8, "code": "VK56VD", "fuel": "gasoline", "to": 2024, "source": "draft", "verified": false},
+        {"l": "3.5", "cyl": 6, "code": "VR35DDTT", "fuel": "gasoline", "from": 2025, "source": "draft", "verified": false}
+      ]},
+      {"name": "QX60", "from": 2013, "to": null, "engines": [
+        {"l": "3.5", "cyl": 6, "code": "VQ35DE", "fuel": "gasoline", "source": "draft", "verified": false}
+      ]},
+      {"name": "QX50", "from": 2019, "to": null, "engines": [
+        {"l": "2.0", "cyl": 4, "code": "KR20DDET", "fuel": "gasoline", "source": "draft", "verified": false}
+      ]},
+      {"name": "Q50", "from": 2014, "to": null, "engines": [
+        {"l": "3.7", "cyl": 6, "code": "VQ37VHR", "fuel": "gasoline", "to": 2016, "source": "draft", "verified": false},
+        {"l": "3.0", "cyl": 6, "code": "VR30DDTT", "fuel": "gasoline", "from": 2016, "source": "draft", "verified": false},
+        {"l": "2.0", "cyl": 4, "code": null, "fuel": "gasoline", "from": 2014, "source": "draft", "verified": false}
+      ]}
+    ],
+    "Mitsubishi": [
+      {"name": "Pajero", "from": 2010, "to": 2021, "engines": [
+        {"l": "3.0", "cyl": 6, "code": "6G72", "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "3.8", "cyl": 6, "code": "6G75", "fuel": "gasoline", "source": "draft", "verified": false}
+      ]},
+      {"name": "Montero Sport", "from": 2016, "to": null, "engines": [
+        {"l": "3.0", "cyl": 6, "code": "6B31", "fuel": "gasoline", "source": "draft", "verified": false}
+      ]},
+      {"name": "L200", "from": 2010, "to": null, "engines": [
+        {"l": "2.4", "cyl": 4, "code": "4G64", "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "2.5", "cyl": 4, "code": "4D56", "fuel": "diesel", "to": 2015, "source": "draft", "verified": false},
+        {"l": "2.4", "cyl": 4, "code": "4N15", "fuel": "diesel", "from": 2016, "source": "draft", "verified": false}
+      ]},
+      {"name": "Lancer", "from": 2010, "to": 2017, "engines": [
+        {"l": "1.6", "cyl": 4, "code": "4A92", "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "2.0", "cyl": 4, "code": "4B11", "fuel": "gasoline", "source": "draft", "verified": false}
+      ]},
+      {"name": "ASX", "from": 2011, "to": null, "engines": [
+        {"l": "2.0", "cyl": 4, "code": "4B11", "fuel": "gasoline", "source": "draft", "verified": false}
+      ]},
+      {"name": "Outlander", "from": 2010, "to": null, "engines": [
+        {"l": "2.4", "cyl": 4, "code": "4B12", "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "3.0", "cyl": 6, "code": "6B31", "fuel": "gasoline", "source": "draft", "verified": false}
+      ]},
+      {"name": "Attrage", "from": 2014, "to": null, "engines": [
+        {"l": "1.2", "cyl": 3, "code": "3A92", "fuel": "gasoline", "source": "draft", "verified": false}
+      ]},
+      {"name": "Mirage", "from": 2013, "to": null, "engines": [
+        {"l": "1.2", "cyl": 3, "code": "3A92", "fuel": "gasoline", "source": "draft", "verified": false}
+      ]},
+      {"name": "Xpander", "from": 2018, "to": null, "engines": [
+        {"l": "1.5", "cyl": 4, "code": "4A91", "fuel": "gasoline", "source": "draft", "verified": false}
+      ]}
+    ],
+    "Honda": [
+      {"name": "Accord", "from": 2010, "to": null, "engines": [
+        {"l": "2.4", "cyl": 4, "code": "K24", "fuel": "gasoline", "to": 2017, "source": "draft", "verified": false},
+        {"l": "3.5", "cyl": 6, "code": "J35", "fuel": "gasoline", "to": 2017, "source": "draft", "verified": false},
+        {"l": "1.5", "cyl": 4, "code": "L15B", "fuel": "gasoline", "from": 2018, "source": "draft", "verified": false},
+        {"l": "2.0", "cyl": 4, "code": "K20C", "fuel": "gasoline", "from": 2018, "to": 2022, "source": "draft", "verified": false}
+      ]},
+      {"name": "Civic", "from": 2010, "to": null, "engines": [
+        {"l": "1.8", "cyl": 4, "code": "R18", "fuel": "gasoline", "to": 2015, "source": "draft", "verified": false},
+        {"l": "2.0", "cyl": 4, "code": "K20C2", "fuel": "gasoline", "from": 2016, "source": "draft", "verified": false},
+        {"l": "1.5", "cyl": 4, "code": "L15B7", "fuel": "gasoline", "from": 2016, "source": "draft", "verified": false}
+      ]},
+      {"name": "CR-V", "from": 2010, "to": null, "engines": [
+        {"l": "2.4", "cyl": 4, "code": "K24", "fuel": "gasoline", "to": 2022, "source": "draft", "verified": false},
+        {"l": "1.5", "cyl": 4, "code": "L15B", "fuel": "gasoline", "from": 2017, "source": "draft", "verified": false}
+      ]},
+      {"name": "Pilot", "from": 2010, "to": null, "engines": [
+        {"l": "3.5", "cyl": 6, "code": "J35", "fuel": "gasoline", "source": "draft", "verified": false}
+      ]},
+      {"name": "City", "from": 2010, "to": null, "engines": [
+        {"l": "1.5", "cyl": 4, "code": "L15", "fuel": "gasoline", "source": "draft", "verified": false}
+      ]},
+      {"name": "Odyssey", "from": 2010, "to": null, "engines": [
+        {"l": "3.5", "cyl": 6, "code": "J35", "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "2.4", "cyl": 4, "code": "K24", "fuel": "gasoline", "source": "draft", "verified": false}
+      ]}
+    ],
+    "Mazda": [
+      {"name": "Mazda3", "from": 2010, "to": null, "engines": [
+        {"l": "1.6", "cyl": 4, "code": "Z6", "fuel": "gasoline", "to": 2013, "source": "draft", "verified": false},
+        {"l": "2.0", "cyl": 4, "code": "PE-VPS", "fuel": "gasoline", "from": 2014, "source": "draft", "verified": false},
+        {"l": "2.5", "cyl": 4, "code": "PY-VPS", "fuel": "gasoline", "from": 2014, "source": "draft", "verified": false}
+      ]},
+      {"name": "Mazda6", "from": 2010, "to": null, "engines": [
+        {"l": "2.5", "cyl": 4, "code": "PY-VPS", "fuel": "gasoline", "from": 2013, "source": "draft", "verified": false},
+        {"l": "2.0", "cyl": 4, "code": "PE-VPS", "fuel": "gasoline", "from": 2013, "source": "draft", "verified": false}
+      ]},
+      {"name": "CX-5", "from": 2012, "to": null, "engines": [
+        {"l": "2.0", "cyl": 4, "code": "PE-VPS", "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "2.5", "cyl": 4, "code": "PY-VPS", "fuel": "gasoline", "source": "draft", "verified": false}
+      ]},
+      {"name": "CX-9", "from": 2010, "to": 2023, "engines": [
+        {"l": "3.7", "cyl": 6, "code": "MZI", "fuel": "gasoline", "to": 2015, "source": "draft", "verified": false},
+        {"l": "2.5", "cyl": 4, "code": "PY-VPTS", "fuel": "gasoline", "from": 2016, "source": "draft", "verified": false}
+      ]},
+      {"name": "CX-3", "from": 2016, "to": null, "engines": [
+        {"l": "2.0", "cyl": 4, "code": "PE-VPS", "fuel": "gasoline", "source": "draft", "verified": false}
+      ]}
+    ],
+    "Suzuki": [
+      {"name": "Swift", "from": 2010, "to": null, "engines": [
+        {"l": "1.4", "cyl": 4, "code": "K14B", "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "1.2", "cyl": 4, "code": "K12M", "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "1.2", "cyl": 3, "code": "Z12E", "fuel": "gasoline", "from": 2024, "source": "draft", "verified": false}
+      ]},
+      {"name": "Dzire", "from": 2017, "to": null, "engines": [
+        {"l": "1.2", "cyl": 4, "code": "K12M", "fuel": "gasoline", "source": "draft", "verified": false}
+      ]},
+      {"name": "Ertiga", "from": 2012, "to": null, "engines": [
+        {"l": "1.4", "cyl": 4, "code": "K14B", "fuel": "gasoline", "to": 2018, "source": "draft", "verified": false},
+        {"l": "1.5", "cyl": 4, "code": "K15B", "fuel": "gasoline", "from": 2019, "source": "draft", "verified": false}
+      ]},
+      {"name": "Jimny", "from": 2010, "to": null, "engines": [
+        {"l": "1.3", "cyl": 4, "code": "M13A", "fuel": "gasoline", "to": 2018, "source": "draft", "verified": false},
+        {"l": "1.5", "cyl": 4, "code": "K15B", "fuel": "gasoline", "from": 2019, "source": "draft", "verified": false}
+      ]},
+      {"name": "Vitara", "from": 2015, "to": null, "engines": [
+        {"l": "1.6", "cyl": 4, "code": "M16A", "fuel": "gasoline", "source": "draft", "verified": false}
+      ]},
+      {"name": "Grand Vitara", "from": 2010, "to": 2015, "engines": [
+        {"l": "2.4", "cyl": 4, "code": "J24B", "fuel": "gasoline", "source": "draft", "verified": false}
+      ]},
+      {"name": "Ciaz", "from": 2015, "to": null, "engines": [
+        {"l": "1.4", "cyl": 4, "code": "K14B", "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "1.5", "cyl": 4, "code": "K15B", "fuel": "gasoline", "from": 2019, "source": "draft", "verified": false}
+      ]}
+    ],
+    "Isuzu": [
+      {"name": "D-Max", "from": 2012, "to": null, "engines": [
+        {"l": "2.5", "cyl": 4, "code": "4JK1", "fuel": "diesel", "source": "draft", "verified": false},
+        {"l": "3.0", "cyl": 4, "code": "4JJ1", "fuel": "diesel", "source": "draft", "verified": false}
+      ]}
+    ],
+    "Subaru": [
+      {"name": "Forester", "from": 2010, "to": null, "engines": [
+        {"l": "2.0", "cyl": 4, "code": "FB20", "fuel": "gasoline", "from": 2013, "source": "draft", "verified": false},
+        {"l": "2.5", "cyl": 4, "code": "FB25", "fuel": "gasoline", "from": 2011, "source": "draft", "verified": false}
+      ]},
+      {"name": "XV", "from": 2012, "to": null, "engines": [
+        {"l": "2.0", "cyl": 4, "code": "FB20", "fuel": "gasoline", "source": "draft", "verified": false}
+      ]},
+      {"name": "Outback", "from": 2010, "to": null, "engines": [
+        {"l": "2.5", "cyl": 4, "code": "FB25", "fuel": "gasoline", "from": 2013, "source": "draft", "verified": false},
+        {"l": "3.6", "cyl": 6, "code": "EZ36", "fuel": "gasoline", "to": 2019, "source": "draft", "verified": false}
+      ]}
+    ],
+    "Hyundai": [
+      {"name": "Accent", "from": 2010, "to": null, "engines": [
+        {"l": "1.4", "cyl": 4, "code": "G4FA", "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "1.6", "cyl": 4, "code": "G4FC", "fuel": "gasoline", "source": "draft", "verified": false}
+      ]},
+      {"name": "Elantra", "from": 2010, "to": null, "engines": [
+        {"l": "1.6", "cyl": 4, "code": "G4FG", "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "1.8", "cyl": 4, "code": "G4NB", "fuel": "gasoline", "from": 2011, "to": 2015, "source": "draft", "verified": false},
+        {"l": "2.0", "cyl": 4, "code": "G4NA", "fuel": "gasoline", "from": 2016, "source": "draft", "verified": false}
+      ]},
+      {"name": "Sonata", "from": 2010, "to": null, "engines": [
+        {"l": "2.4", "cyl": 4, "code": "G4KC", "fuel": "gasoline", "to": 2010, "source": "draft", "verified": false},
+        {"l": "2.4", "cyl": 4, "code": "G4KJ", "fuel": "gasoline", "from": 2011, "to": 2019, "source": "draft", "verified": false},
+        {"l": "2.0", "cyl": 4, "code": "G4NA", "fuel": "gasoline", "from": 2015, "source": "draft", "verified": false},
+        {"l": "2.5", "cyl": 4, "code": "G4KN", "fuel": "gasoline", "from": 2020, "source": "draft", "verified": false}
+      ]},
+      {"name": "Tucson", "from": 2010, "to": null, "engines": [
+        {"l": "2.0", "cyl": 4, "code": "G4NA", "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "2.4", "cyl": 4, "code": "G4KJ", "fuel": "gasoline", "to": 2021, "source": "draft", "verified": false},
+        {"l": "1.6", "cyl": 4, "code": "G4FJ", "fuel": "gasoline", "from": 2016, "source": "draft", "verified": false},
+        {"l": "2.5", "cyl": 4, "code": "G4KN", "fuel": "gasoline", "from": 2022, "source": "draft", "verified": false}
+      ]},
+      {"name": "Santa Fe", "from": 2010, "to": null, "engines": [
+        {"l": "2.4", "cyl": 4, "code": "G4KE", "fuel": "gasoline", "to": 2012, "source": "draft", "verified": false},
+        {"l": "2.4", "cyl": 4, "code": "G4KJ", "fuel": "gasoline", "from": 2013, "to": 2020, "source": "draft", "verified": false},
+        {"l": "3.3", "cyl": 6, "code": "G6DH", "fuel": "gasoline", "from": 2013, "to": 2018, "source": "draft", "verified": false},
+        {"l": "3.5", "cyl": 6, "code": "G6DC", "fuel": "gasoline", "from": 2019, "to": 2023, "source": "draft", "verified": false},
+        {"l": "2.5", "cyl": 4, "code": "G4KN", "fuel": "gasoline", "from": 2021, "source": "draft", "verified": false}
+      ]},
+      {"name": "Creta", "from": 2016, "to": null, "engines": [
+        {"l": "1.6", "cyl": 4, "code": "G4FG", "fuel": "gasoline", "to": 2020, "source": "draft", "verified": false},
+        {"l": "1.5", "cyl": 4, "code": "G4FL", "fuel": "gasoline", "from": 2021, "source": "draft", "verified": false}
+      ]},
+      {"name": "Azera", "from": 2010, "to": null, "engines": [
+        {"l": "3.0", "cyl": 6, "code": "G6DG", "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "3.3", "cyl": 6, "code": "G6DH", "fuel": "gasoline", "to": 2017, "source": "draft", "verified": false},
+        {"l": "3.5", "cyl": 6, "code": "G6DC", "fuel": "gasoline", "from": 2018, "source": "draft", "verified": false}
+      ]},
+      {"name": "H-1", "from": 2010, "to": null, "engines": [
+        {"l": "2.4", "cyl": 4, "code": "G4KE", "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "2.5", "cyl": 4, "code": "D4CB", "fuel": "diesel", "source": "draft", "verified": false}
+      ]},
+      {"name": "Palisade", "from": 2019, "to": null, "engines": [
+        {"l": "3.8", "cyl": 6, "code": null, "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "3.5", "cyl": 6, "code": null, "fuel": "gasoline", "from": 2023, "source": "draft", "verified": false}
+      ]}
+    ],
+    "Kia": [
+      {"name": "Picanto", "from": 2010, "to": null, "engines": [
+        {"l": "1.2", "cyl": 4, "code": "G4LA", "fuel": "gasoline", "source": "draft", "verified": false}
+      ]},
+      {"name": "Rio", "from": 2010, "to": null, "engines": [
+        {"l": "1.4", "cyl": 4, "code": "G4FA", "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "1.6", "cyl": 4, "code": "G4FG", "fuel": "gasoline", "source": "draft", "verified": false}
+      ]},
+      {"name": "Cerato", "from": 2010, "to": null, "engines": [
+        {"l": "1.6", "cyl": 4, "code": "G4FG", "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "2.0", "cyl": 4, "code": "G4NA", "fuel": "gasoline", "from": 2013, "source": "draft", "verified": false}
+      ]},
+      {"name": "Optima", "from": 2010, "to": 2020, "engines": [
+        {"l": "2.4", "cyl": 4, "code": "G4KJ", "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "2.0", "cyl": 4, "code": "G4NA", "fuel": "gasoline", "from": 2016, "source": "draft", "verified": false}
+      ]},
+      {"name": "K5", "from": 2021, "to": null, "engines": [
+        {"l": "2.5", "cyl": 4, "code": "G4KN", "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "1.6", "cyl": 4, "code": "G4FP", "fuel": "gasoline", "source": "draft", "verified": false}
+      ]},
+      {"name": "Sportage", "from": 2010, "to": null, "engines": [
+        {"l": "2.0", "cyl": 4, "code": "G4NA", "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "2.4", "cyl": 4, "code": "G4KJ", "fuel": "gasoline", "to": 2021, "source": "draft", "verified": false},
+        {"l": "1.6", "cyl": 4, "code": "G4FJ", "fuel": "gasoline", "from": 2016, "source": "draft", "verified": false},
+        {"l": "2.5", "cyl": 4, "code": "G4KN", "fuel": "gasoline", "from": 2022, "source": "draft", "verified": false}
+      ]},
+      {"name": "Sorento", "from": 2010, "to": null, "engines": [
+        {"l": "2.4", "cyl": 4, "code": "G4KE", "fuel": "gasoline", "to": 2014, "source": "draft", "verified": false},
+        {"l": "3.3", "cyl": 6, "code": "G6DH", "fuel": "gasoline", "from": 2015, "to": 2020, "source": "draft", "verified": false},
+        {"l": "3.5", "cyl": 6, "code": "G6DC", "fuel": "gasoline", "from": 2019, "source": "draft", "verified": false},
+        {"l": "2.5", "cyl": 4, "code": "G4KN", "fuel": "gasoline", "from": 2021, "source": "draft", "verified": false}
+      ]},
+      {"name": "Carnival", "from": 2015, "to": null, "engines": [
+        {"l": "3.3", "cyl": 6, "code": "G6DH", "fuel": "gasoline", "to": 2020, "source": "draft", "verified": false},
+        {"l": "3.5", "cyl": 6, "code": "G6DC", "fuel": "gasoline", "from": 2021, "source": "draft", "verified": false}
+      ]},
+      {"name": "Mohave", "from": 2010, "to": null, "engines": [
+        {"l": "3.8", "cyl": 6, "code": null, "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "3.0", "cyl": 6, "code": null, "fuel": "diesel", "source": "draft", "verified": false}
+      ]},
+      {"name": "Pegas", "from": 2019, "to": null, "engines": [
+        {"l": "1.4", "cyl": 4, "code": "G4LC", "fuel": "gasoline", "source": "draft", "verified": false}
+      ]},
+      {"name": "Seltos", "from": 2020, "to": null, "engines": [
+        {"l": "1.6", "cyl": 4, "code": "G4FG", "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "2.0", "cyl": 4, "code": "G4NA", "fuel": "gasoline", "source": "draft", "verified": false}
+      ]},
+      {"name": "Telluride", "from": 2020, "to": null, "engines": [
+        {"l": "3.8", "cyl": 6, "code": null, "fuel": "gasoline", "source": "draft", "verified": false}
+      ]}
+    ],
+    "Genesis": [
+      {"name": "G80", "from": 2017, "to": null, "engines": [
+        {"l": "3.8", "cyl": 6, "code": null, "fuel": "gasoline", "to": 2020, "source": "draft", "verified": false},
+        {"l": "3.3", "cyl": 6, "code": null, "fuel": "gasoline", "from": 2017, "to": 2020, "source": "draft", "verified": false},
+        {"l": "2.5", "cyl": 4, "code": null, "fuel": "gasoline", "from": 2021, "source": "draft", "verified": false},
+        {"l": "3.5", "cyl": 6, "code": null, "fuel": "gasoline", "from": 2021, "source": "draft", "verified": false}
+      ]},
+      {"name": "G70", "from": 2019, "to": null, "engines": [
+        {"l": "2.0", "cyl": 4, "code": null, "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "3.3", "cyl": 6, "code": null, "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "2.5", "cyl": 4, "code": null, "fuel": "gasoline", "from": 2022, "source": "draft", "verified": false}
+      ]},
+      {"name": "GV80", "from": 2021, "to": null, "engines": [
+        {"l": "2.5", "cyl": 4, "code": null, "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "3.5", "cyl": 6, "code": null, "fuel": "gasoline", "source": "draft", "verified": false}
+      ]},
+      {"name": "G90", "from": 2017, "to": null, "engines": [
+        {"l": "3.8", "cyl": 6, "code": null, "fuel": "gasoline", "to": 2022, "source": "draft", "verified": false},
+        {"l": "5.0", "cyl": 8, "code": null, "fuel": "gasoline", "to": 2022, "source": "draft", "verified": false},
+        {"l": "3.5", "cyl": 6, "code": null, "fuel": "gasoline", "from": 2023, "source": "draft", "verified": false}
+      ]}
+    ],
+    "Mercedes-Benz": [
+      {"name": "C-Class", "from": 2010, "to": null, "engines": [
+        {"l": "1.8", "cyl": 4, "code": "M271", "fuel": "gasoline", "to": 2014, "source": "draft", "verified": false},
+        {"l": "3.5", "cyl": 6, "code": "M272", "fuel": "gasoline", "to": 2011, "source": "draft", "verified": false},
+        {"l": "3.5", "cyl": 6, "code": "M276", "fuel": "gasoline", "from": 2012, "to": 2014, "source": "draft", "verified": false},
+        {"l": "2.0", "cyl": 4, "code": "M274", "fuel": "gasoline", "from": 2015, "to": 2018, "source": "draft", "verified": false},
+        {"l": "1.5", "cyl": 4, "code": "M264", "fuel": "gasoline", "from": 2019, "to": 2021, "source": "draft", "verified": false},
+        {"l": "2.0", "cyl": 4, "code": "M264", "fuel": "gasoline", "from": 2019, "to": 2021, "source": "draft", "verified": false},
+        {"l": "3.0", "cyl": 6, "code": "M276", "fuel": "gasoline", "from": 2015, "to": 2021, "source": "draft", "verified": false},
+        {"l": "4.0", "cyl": 8, "code": "M177", "fuel": "gasoline", "from": 2015, "to": 2021, "source": "draft", "verified": false},
+        {"l": "1.5", "cyl": 4, "code": "M254", "fuel": "gasoline", "from": 2022, "source": "draft", "verified": false},
+        {"l": "2.0", "cyl": 4, "code": "M254", "fuel": "gasoline", "from": 2022, "source": "draft", "verified": false}
+      ]},
+      {"name": "E-Class", "from": 2010, "to": null, "engines": [
+        {"l": "1.8", "cyl": 4, "code": "M271", "fuel": "gasoline", "to": 2013, "source": "draft", "verified": false},
+        {"l": "2.0", "cyl": 4, "code": "M274", "fuel": "gasoline", "from": 2013, "to": 2016, "source": "draft", "verified": false},
+        {"l": "3.5", "cyl": 6, "code": "M272", "fuel": "gasoline", "to": 2011, "source": "draft", "verified": false},
+        {"l": "3.5", "cyl": 6, "code": "M276", "fuel": "gasoline", "from": 2012, "to": 2016, "source": "draft", "verified": false},
+        {"l": "4.7", "cyl": 8, "code": "M278", "fuel": "gasoline", "from": 2012, "to": 2016, "source": "draft", "verified": false},
+        {"l": "5.5", "cyl": 8, "code": "M157", "fuel": "gasoline", "to": 2016, "source": "draft", "verified": false},
+        {"l": "2.0", "cyl": 4, "code": "M264", "fuel": "gasoline", "from": 2017, "source": "draft", "verified": false},
+        {"l": "3.0", "cyl": 6, "code": "M256", "fuel": "gasoline", "from": 2019, "source": "draft", "verified": false},
+        {"l": "4.0", "cyl": 8, "code": "M177", "fuel": "gasoline", "from": 2018, "source": "draft", "verified": false}
+      ]},
+      {"name": "S-Class", "from": 2010, "to": null, "engines": [
+        {"l": "3.5", "cyl": 6, "code": "M272", "fuel": "gasoline", "to": 2013, "source": "draft", "verified": false},
+        {"l": "5.5", "cyl": 8, "code": "M273", "fuel": "gasoline", "to": 2013, "source": "draft", "verified": false},
+        {"l": "3.0", "cyl": 6, "code": "M276", "fuel": "gasoline", "from": 2014, "to": 2020, "source": "draft", "verified": false},
+        {"l": "4.7", "cyl": 8, "code": "M278", "fuel": "gasoline", "from": 2014, "to": 2017, "source": "draft", "verified": false},
+        {"l": "4.0", "cyl": 8, "code": "M176", "fuel": "gasoline", "from": 2018, "source": "draft", "verified": false},
+        {"l": "3.0", "cyl": 6, "code": "M256", "fuel": "gasoline", "from": 2018, "source": "draft", "verified": false},
+        {"l": "5.5", "cyl": 8, "code": "M157", "fuel": "gasoline", "to": 2017, "source": "draft", "verified": false},
+        {"l": "6.0", "cyl": 12, "code": "M279", "fuel": "gasoline", "from": 2015, "to": 2020, "source": "draft", "verified": false}
+      ]},
+      {"name": "G-Class", "from": 2010, "to": null, "engines": [
+        {"l": "5.5", "cyl": 8, "code": "M273", "fuel": "gasoline", "to": 2015, "source": "draft", "verified": false},
+        {"l": "4.0", "cyl": 8, "code": "M176", "fuel": "gasoline", "from": 2016, "source": "draft", "verified": false},
+        {"l": "5.5", "cyl": 8, "code": "M157", "fuel": "gasoline", "from": 2013, "to": 2018, "source": "draft", "verified": false},
+        {"l": "4.0", "cyl": 8, "code": "M177", "fuel": "gasoline", "from": 2019, "source": "draft", "verified": false}
+      ]},
+      {"name": "GLE", "from": 2016, "to": null, "engines": [
+        {"l": "3.0", "cyl": 6, "code": "M276", "fuel": "gasoline", "to": 2019, "source": "draft", "verified": false},
+        {"l": "3.0", "cyl": 6, "code": "M256", "fuel": "gasoline", "from": 2020, "source": "draft", "verified": false},
+        {"l": "2.0", "cyl": 4, "code": "M264", "fuel": "gasoline", "from": 2020, "source": "draft", "verified": false},
+        {"l": "4.0", "cyl": 8, "code": "M177", "fuel": "gasoline", "from": 2020, "source": "draft", "verified": false}
+      ]},
+      {"name": "ML-Class", "from": 2010, "to": 2015, "engines": [
+        {"l": "3.5", "cyl": 6, "code": "M272", "fuel": "gasoline", "to": 2011, "source": "draft", "verified": false},
+        {"l": "3.5", "cyl": 6, "code": "M276", "fuel": "gasoline", "from": 2012, "source": "draft", "verified": false},
+        {"l": "4.7", "cyl": 8, "code": "M278", "fuel": "gasoline", "from": 2012, "source": "draft", "verified": false},
+        {"l": "5.5", "cyl": 8, "code": "M157", "fuel": "gasoline", "from": 2012, "source": "draft", "verified": false}
+      ]},
+      {"name": "GLS", "from": 2017, "to": null, "engines": [
+        {"l": "3.0", "cyl": 6, "code": "M276", "fuel": "gasoline", "to": 2019, "source": "draft", "verified": false},
+        {"l": "3.0", "cyl": 6, "code": "M256", "fuel": "gasoline", "from": 2020, "source": "draft", "verified": false},
+        {"l": "4.0", "cyl": 8, "code": "M176", "fuel": "gasoline", "from": 2020, "source": "draft", "verified": false},
+        {"l": "4.7", "cyl": 8, "code": "M278", "fuel": "gasoline", "to": 2019, "source": "draft", "verified": false}
+      ]},
+      {"name": "GL-Class", "from": 2010, "to": 2016, "engines": [
+        {"l": "4.7", "cyl": 8, "code": "M278", "fuel": "gasoline", "from": 2013, "source": "draft", "verified": false},
+        {"l": "5.5", "cyl": 8, "code": "M273", "fuel": "gasoline", "to": 2012, "source": "draft", "verified": false},
+        {"l": "3.5", "cyl": 6, "code": "M276", "fuel": "gasoline", "from": 2013, "source": "draft", "verified": false}
+      ]},
+      {"name": "GLC", "from": 2016, "to": null, "engines": [
+        {"l": "2.0", "cyl": 4, "code": "M274", "fuel": "gasoline", "to": 2019, "source": "draft", "verified": false},
+        {"l": "2.0", "cyl": 4, "code": "M264", "fuel": "gasoline", "from": 2020, "source": "draft", "verified": false},
+        {"l": "2.0", "cyl": 4, "code": "M254", "fuel": "gasoline", "from": 2023, "source": "draft", "verified": false}
+      ]},
+      {"name": "A-Class", "from": 2013, "to": null, "engines": [
+        {"l": "1.6", "cyl": 4, "code": "M270", "fuel": "gasoline", "to": 2018, "source": "draft", "verified": false},
+        {"l": "2.0", "cyl": 4, "code": "M270", "fuel": "gasoline", "to": 2018, "source": "draft", "verified": false},
+        {"l": "1.3", "cyl": 4, "code": "M282", "fuel": "gasoline", "from": 2019, "source": "draft", "verified": false},
+        {"l": "2.0", "cyl": 4, "code": "M260", "fuel": "gasoline", "from": 2019, "source": "draft", "verified": false}
+      ]}
+    ],
+    "BMW": [
+      {"name": "3 Series", "from": 2010, "to": null, "engines": [
+        {"l": "2.0", "cyl": 4, "code": "N46", "fuel": "gasoline", "to": 2011, "source": "draft", "verified": false},
+        {"l": "3.0", "cyl": 6, "code": "N52", "fuel": "gasoline", "to": 2011, "source": "draft", "verified": false},
+        {"l": "3.0", "cyl": 6, "code": "N54", "fuel": "gasoline", "to": 2010, "source": "draft", "verified": false},
+        {"l": "2.0", "cyl": 4, "code": "N20", "fuel": "gasoline", "from": 2012, "to": 2018, "source": "draft", "verified": false},
+        {"l": "3.0", "cyl": 6, "code": "N55", "fuel": "gasoline", "from": 2012, "to": 2018, "source": "draft", "verified": false},
+        {"l": "2.0", "cyl": 4, "code": "B48", "fuel": "gasoline", "from": 2017, "source": "draft", "verified": false},
+        {"l": "3.0", "cyl": 6, "code": "B58", "fuel": "gasoline", "from": 2017, "source": "draft", "verified": false}
+      ]},
+      {"name": "5 Series", "from": 2010, "to": null, "engines": [
+        {"l": "2.0", "cyl": 4, "code": "N20", "fuel": "gasoline", "from": 2012, "to": 2016, "source": "draft", "verified": false},
+        {"l": "3.0", "cyl": 6, "code": "N52", "fuel": "gasoline", "to": 2011, "source": "draft", "verified": false},
+        {"l": "3.0", "cyl": 6, "code": "N55", "fuel": "gasoline", "from": 2011, "to": 2016, "source": "draft", "verified": false},
+        {"l": "4.4", "cyl": 8, "code": "N63", "fuel": "gasoline", "to": 2023, "source": "draft", "verified": false},
+        {"l": "2.0", "cyl": 4, "code": "B48", "fuel": "gasoline", "from": 2017, "source": "draft", "verified": false},
+        {"l": "3.0", "cyl": 6, "code": "B58", "fuel": "gasoline", "from": 2017, "source": "draft", "verified": false}
+      ]},
+      {"name": "7 Series", "from": 2010, "to": null, "engines": [
+        {"l": "3.0", "cyl": 6, "code": "N55", "fuel": "gasoline", "to": 2015, "source": "draft", "verified": false},
+        {"l": "4.4", "cyl": 8, "code": "N63", "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "6.0", "cyl": 12, "code": "N74", "fuel": "gasoline", "to": 2022, "source": "draft", "verified": false},
+        {"l": "3.0", "cyl": 6, "code": "B58", "fuel": "gasoline", "from": 2016, "source": "draft", "verified": false}
+      ]},
+      {"name": "X1", "from": 2010, "to": null, "engines": [
+        {"l": "2.0", "cyl": 4, "code": "N20", "fuel": "gasoline", "from": 2012, "to": 2015, "source": "draft", "verified": false},
+        {"l": "2.0", "cyl": 4, "code": "B46", "fuel": "gasoline", "from": 2016, "source": "draft", "verified": false},
+        {"l": "1.5", "cyl": 3, "code": "B38", "fuel": "gasoline", "from": 2016, "source": "draft", "verified": false}
+      ]},
+      {"name": "X3", "from": 2010, "to": null, "engines": [
+        {"l": "2.0", "cyl": 4, "code": "N20", "fuel": "gasoline", "from": 2012, "to": 2017, "source": "draft", "verified": false},
+        {"l": "3.0", "cyl": 6, "code": "N55", "fuel": "gasoline", "to": 2017, "source": "draft", "verified": false},
+        {"l": "2.0", "cyl": 4, "code": "B46", "fuel": "gasoline", "from": 2018, "source": "draft", "verified": false},
+        {"l": "3.0", "cyl": 6, "code": "B58", "fuel": "gasoline", "from": 2018, "source": "draft", "verified": false}
+      ]},
+      {"name": "X5", "from": 2010, "to": null, "engines": [
+        {"l": "3.0", "cyl": 6, "code": "N55", "fuel": "gasoline", "from": 2011, "to": 2018, "source": "draft", "verified": false},
+        {"l": "4.4", "cyl": 8, "code": "N63", "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "3.0", "cyl": 6, "code": "B58", "fuel": "gasoline", "from": 2019, "source": "draft", "verified": false}
+      ]},
+      {"name": "X6", "from": 2010, "to": null, "engines": [
+        {"l": "3.0", "cyl": 6, "code": "N55", "fuel": "gasoline", "from": 2011, "to": 2019, "source": "draft", "verified": false},
+        {"l": "4.4", "cyl": 8, "code": "N63", "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "3.0", "cyl": 6, "code": "B58", "fuel": "gasoline", "from": 2020, "source": "draft", "verified": false}
+      ]},
+      {"name": "X7", "from": 2019, "to": null, "engines": [
+        {"l": "3.0", "cyl": 6, "code": "B58", "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "4.4", "cyl": 8, "code": "N63", "fuel": "gasoline", "source": "draft", "verified": false}
+      ]}
+    ],
+    "Audi": [
+      {"name": "A4", "from": 2010, "to": null, "engines": [
+        {"l": "1.8", "cyl": 4, "code": null, "fuel": "gasoline", "to": 2015, "source": "draft", "verified": false},
+        {"l": "2.0", "cyl": 4, "code": null, "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "1.4", "cyl": 4, "code": null, "fuel": "gasoline", "from": 2016, "source": "draft", "verified": false}
+      ]},
+      {"name": "A6", "from": 2010, "to": null, "engines": [
+        {"l": "2.0", "cyl": 4, "code": null, "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "3.0", "cyl": 6, "code": null, "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "2.8", "cyl": 6, "code": null, "fuel": "gasoline", "to": 2014, "source": "draft", "verified": false}
+      ]},
+      {"name": "A8", "from": 2010, "to": null, "engines": [
+        {"l": "3.0", "cyl": 6, "code": null, "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "4.0", "cyl": 8, "code": null, "fuel": "gasoline", "from": 2013, "source": "draft", "verified": false},
+        {"l": "4.2", "cyl": 8, "code": null, "fuel": "gasoline", "to": 2012, "source": "draft", "verified": false}
+      ]},
+      {"name": "Q5", "from": 2010, "to": null, "engines": [
+        {"l": "2.0", "cyl": 4, "code": null, "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "3.0", "cyl": 6, "code": null, "fuel": "gasoline", "to": 2017, "source": "draft", "verified": false}
+      ]},
+      {"name": "Q7", "from": 2010, "to": null, "engines": [
+        {"l": "3.0", "cyl": 6, "code": null, "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "4.2", "cyl": 8, "code": null, "fuel": "gasoline", "to": 2015, "source": "draft", "verified": false},
+        {"l": "2.0", "cyl": 4, "code": null, "fuel": "gasoline", "from": 2017, "source": "draft", "verified": false}
+      ]},
+      {"name": "Q3", "from": 2012, "to": null, "engines": [
+        {"l": "2.0", "cyl": 4, "code": null, "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "1.4", "cyl": 4, "code": null, "fuel": "gasoline", "from": 2016, "source": "draft", "verified": false}
+      ]},
+      {"name": "Q8", "from": 2019, "to": null, "engines": [
+        {"l": "3.0", "cyl": 6, "code": null, "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "4.0", "cyl": 8, "code": null, "fuel": "gasoline", "from": 2020, "source": "draft", "verified": false}
+      ]}
+    ],
+    "Volkswagen": [
+      {"name": "Golf", "from": 2010, "to": null, "engines": [
+        {"l": "1.4", "cyl": 4, "code": null, "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "1.6", "cyl": 4, "code": null, "fuel": "gasoline", "to": 2014, "source": "draft", "verified": false},
+        {"l": "2.0", "cyl": 4, "code": null, "fuel": "gasoline", "source": "draft", "verified": false}
+      ]},
+      {"name": "Jetta", "from": 2010, "to": null, "engines": [
+        {"l": "1.4", "cyl": 4, "code": null, "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "2.0", "cyl": 4, "code": null, "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "2.5", "cyl": 5, "code": null, "fuel": "gasoline", "to": 2014, "source": "draft", "verified": false}
+      ]},
+      {"name": "Passat", "from": 2010, "to": null, "engines": [
+        {"l": "1.4", "cyl": 4, "code": null, "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "1.8", "cyl": 4, "code": null, "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "2.0", "cyl": 4, "code": null, "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "2.5", "cyl": 5, "code": null, "fuel": "gasoline", "from": 2012, "to": 2014, "source": "draft", "verified": false}
+      ]},
+      {"name": "Tiguan", "from": 2010, "to": null, "engines": [
+        {"l": "2.0", "cyl": 4, "code": null, "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "1.4", "cyl": 4, "code": null, "fuel": "gasoline", "source": "draft", "verified": false}
+      ]},
+      {"name": "Touareg", "from": 2010, "to": null, "engines": [
+        {"l": "3.6", "cyl": 6, "code": null, "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "3.0", "cyl": 6, "code": null, "fuel": "gasoline", "from": 2015, "source": "draft", "verified": false},
+        {"l": "4.2", "cyl": 8, "code": null, "fuel": "gasoline", "to": 2014, "source": "draft", "verified": false}
+      ]},
+      {"name": "Teramont", "from": 2018, "to": null, "engines": [
+        {"l": "2.0", "cyl": 4, "code": null, "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "3.6", "cyl": 6, "code": null, "fuel": "gasoline", "source": "draft", "verified": false}
+      ]}
+    ],
+    "Porsche": [
+      {"name": "Cayenne", "from": 2010, "to": null, "engines": [
+        {"l": "3.6", "cyl": 6, "code": null, "fuel": "gasoline", "to": 2017, "source": "draft", "verified": false},
+        {"l": "4.8", "cyl": 8, "code": null, "fuel": "gasoline", "to": 2017, "source": "draft", "verified": false},
+        {"l": "3.0", "cyl": 6, "code": null, "fuel": "gasoline", "from": 2018, "source": "draft", "verified": false},
+        {"l": "2.9", "cyl": 6, "code": null, "fuel": "gasoline", "from": 2018, "source": "draft", "verified": false},
+        {"l": "4.0", "cyl": 8, "code": null, "fuel": "gasoline", "from": 2018, "source": "draft", "verified": false}
+      ]},
+      {"name": "Macan", "from": 2015, "to": null, "engines": [
+        {"l": "2.0", "cyl": 4, "code": null, "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "3.0", "cyl": 6, "code": null, "fuel": "gasoline", "to": 2018, "source": "draft", "verified": false},
+        {"l": "2.9", "cyl": 6, "code": null, "fuel": "gasoline", "from": 2019, "source": "draft", "verified": false}
+      ]},
+      {"name": "Panamera", "from": 2010, "to": null, "engines": [
+        {"l": "3.6", "cyl": 6, "code": null, "fuel": "gasoline", "to": 2016, "source": "draft", "verified": false},
+        {"l": "4.8", "cyl": 8, "code": null, "fuel": "gasoline", "to": 2016, "source": "draft", "verified": false},
+        {"l": "3.0", "cyl": 6, "code": null, "fuel": "gasoline", "from": 2017, "source": "draft", "verified": false},
+        {"l": "2.9", "cyl": 6, "code": null, "fuel": "gasoline", "from": 2017, "source": "draft", "verified": false},
+        {"l": "4.0", "cyl": 8, "code": null, "fuel": "gasoline", "from": 2017, "source": "draft", "verified": false}
+      ]},
+      {"name": "911", "from": 2010, "to": null, "engines": [
+        {"l": "3.6", "cyl": 6, "code": null, "fuel": "gasoline", "to": 2011, "source": "draft", "verified": false},
+        {"l": "3.4", "cyl": 6, "code": null, "fuel": "gasoline", "from": 2012, "to": 2016, "source": "draft", "verified": false},
+        {"l": "3.8", "cyl": 6, "code": null, "fuel": "gasoline", "to": 2019, "source": "draft", "verified": false},
+        {"l": "3.0", "cyl": 6, "code": null, "fuel": "gasoline", "from": 2016, "source": "draft", "verified": false}
+      ]}
+    ],
+    "Land Rover": [
+      {"name": "Range Rover", "from": 2010, "to": null, "engines": [
+        {"l": "5.0", "cyl": 8, "code": "AJ133", "fuel": "gasoline", "to": 2022, "source": "draft", "verified": false},
+        {"l": "3.0", "cyl": 6, "code": null, "fuel": "gasoline", "from": 2014, "source": "draft", "verified": false},
+        {"l": "4.4", "cyl": 8, "code": "N63", "fuel": "gasoline", "from": 2022, "source": "draft", "verified": false}
+      ]},
+      {"name": "Range Rover Sport", "from": 2010, "to": null, "engines": [
+        {"l": "5.0", "cyl": 8, "code": "AJ133", "fuel": "gasoline", "to": 2022, "source": "draft", "verified": false},
+        {"l": "3.0", "cyl": 6, "code": null, "fuel": "gasoline", "from": 2014, "source": "draft", "verified": false},
+        {"l": "4.4", "cyl": 8, "code": "N63", "fuel": "gasoline", "from": 2023, "source": "draft", "verified": false}
+      ]},
+      {"name": "Range Rover Evoque", "from": 2012, "to": null, "engines": [
+        {"l": "2.0", "cyl": 4, "code": null, "fuel": "gasoline", "source": "draft", "verified": false}
+      ]},
+      {"name": "Range Rover Velar", "from": 2018, "to": null, "engines": [
+        {"l": "2.0", "cyl": 4, "code": null, "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "3.0", "cyl": 6, "code": null, "fuel": "gasoline", "source": "draft", "verified": false}
+      ]},
+      {"name": "Discovery", "from": 2010, "to": null, "engines": [
+        {"l": "5.0", "cyl": 8, "code": "AJ133", "fuel": "gasoline", "to": 2016, "source": "draft", "verified": false},
+        {"l": "3.0", "cyl": 6, "code": null, "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "2.0", "cyl": 4, "code": null, "fuel": "gasoline", "from": 2017, "source": "draft", "verified": false}
+      ]},
+      {"name": "Discovery Sport", "from": 2015, "to": null, "engines": [
+        {"l": "2.0", "cyl": 4, "code": null, "fuel": "gasoline", "source": "draft", "verified": false}
+      ]},
+      {"name": "Defender", "from": 2020, "to": null, "engines": [
+        {"l": "2.0", "cyl": 4, "code": null, "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "3.0", "cyl": 6, "code": null, "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "5.0", "cyl": 8, "code": "AJ133", "fuel": "gasoline", "from": 2022, "source": "draft", "verified": false}
+      ]}
+    ],
+    "Jaguar": [
+      {"name": "XF", "from": 2010, "to": null, "engines": [
+        {"l": "2.0", "cyl": 4, "code": null, "fuel": "gasoline", "from": 2013, "source": "draft", "verified": false},
+        {"l": "3.0", "cyl": 6, "code": null, "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "5.0", "cyl": 8, "code": "AJ133", "fuel": "gasoline", "to": 2015, "source": "draft", "verified": false}
+      ]},
+      {"name": "F-Pace", "from": 2017, "to": null, "engines": [
+        {"l": "2.0", "cyl": 4, "code": null, "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "3.0", "cyl": 6, "code": null, "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "5.0", "cyl": 8, "code": "AJ133", "fuel": "gasoline", "from": 2019, "source": "draft", "verified": false}
+      ]}
+    ],
+    "Chevrolet": [
+      {"name": "Tahoe", "from": 2010, "to": null, "engines": [
+        {"l": "5.3", "cyl": 8, "code": "LC9", "fuel": "gasoline", "to": 2014, "source": "draft", "verified": false},
+        {"l": "5.3", "cyl": 8, "code": "L83", "fuel": "gasoline", "from": 2015, "to": 2020, "source": "draft", "verified": false},
+        {"l": "5.3", "cyl": 8, "code": "L84", "fuel": "gasoline", "from": 2021, "source": "draft", "verified": false},
+        {"l": "6.2", "cyl": 8, "code": "L86", "fuel": "gasoline", "from": 2015, "to": 2020, "source": "draft", "verified": false},
+        {"l": "6.2", "cyl": 8, "code": "L87", "fuel": "gasoline", "from": 2021, "source": "draft", "verified": false}
+      ]},
+      {"name": "Suburban", "from": 2010, "to": null, "engines": [
+        {"l": "5.3", "cyl": 8, "code": "LC9", "fuel": "gasoline", "to": 2014, "source": "draft", "verified": false},
+        {"l": "5.3", "cyl": 8, "code": "L83", "fuel": "gasoline", "from": 2015, "to": 2020, "source": "draft", "verified": false},
+        {"l": "5.3", "cyl": 8, "code": "L84", "fuel": "gasoline", "from": 2021, "source": "draft", "verified": false},
+        {"l": "6.2", "cyl": 8, "code": "L87", "fuel": "gasoline", "from": 2021, "source": "draft", "verified": false}
+      ]},
+      {"name": "Silverado", "from": 2010, "to": null, "engines": [
+        {"l": "4.3", "cyl": 6, "code": null, "fuel": "gasoline", "from": 2014, "source": "draft", "verified": false},
+        {"l": "4.8", "cyl": 8, "code": null, "fuel": "gasoline", "to": 2013, "source": "draft", "verified": false},
+        {"l": "5.3", "cyl": 8, "code": null, "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "6.2", "cyl": 8, "code": null, "fuel": "gasoline", "source": "draft", "verified": false}
+      ]},
+      {"name": "Camaro", "from": 2010, "to": 2024, "engines": [
+        {"l": "3.6", "cyl": 6, "code": "LFX", "fuel": "gasoline", "to": 2015, "source": "draft", "verified": false},
+        {"l": "3.6", "cyl": 6, "code": "LGX", "fuel": "gasoline", "from": 2016, "source": "draft", "verified": false},
+        {"l": "6.2", "cyl": 8, "code": "LS3", "fuel": "gasoline", "to": 2015, "source": "draft", "verified": false},
+        {"l": "6.2", "cyl": 8, "code": "LT1", "fuel": "gasoline", "from": 2016, "source": "draft", "verified": false},
+        {"l": "2.0", "cyl": 4, "code": "LTG", "fuel": "gasoline", "from": 2016, "source": "draft", "verified": false}
+      ]},
+      {"name": "Malibu", "from": 2010, "to": null, "engines": [
+        {"l": "2.4", "cyl": 4, "code": "LAF", "fuel": "gasoline", "to": 2015, "source": "draft", "verified": false},
+        {"l": "1.5", "cyl": 4, "code": "LFV", "fuel": "gasoline", "from": 2016, "source": "draft", "verified": false},
+        {"l": "2.0", "cyl": 4, "code": "LTG", "fuel": "gasoline", "from": 2016, "to": 2019, "source": "draft", "verified": false}
+      ]},
+      {"name": "Captiva", "from": 2010, "to": null, "engines": [
+        {"l": "2.4", "cyl": 4, "code": "LE5", "fuel": "gasoline", "to": 2018, "source": "draft", "verified": false},
+        {"l": "3.0", "cyl": 6, "code": null, "fuel": "gasoline", "to": 2015, "source": "draft", "verified": false},
+        {"l": "1.5", "cyl": 4, "code": null, "fuel": "gasoline", "from": 2019, "source": "draft", "verified": false}
+      ]},
+      {"name": "Cruze", "from": 2010, "to": 2019, "engines": [
+        {"l": "1.8", "cyl": 4, "code": null, "fuel": "gasoline", "to": 2016, "source": "draft", "verified": false},
+        {"l": "1.4", "cyl": 4, "code": null, "fuel": "gasoline", "from": 2017, "source": "draft", "verified": false}
+      ]},
+      {"name": "Traverse", "from": 2010, "to": null, "engines": [
+        {"l": "3.6", "cyl": 6, "code": "LLT", "fuel": "gasoline", "to": 2017, "source": "draft", "verified": false},
+        {"l": "3.6", "cyl": 6, "code": "LFY", "fuel": "gasoline", "from": 2018, "source": "draft", "verified": false},
+        {"l": "2.5", "cyl": 4, "code": null, "fuel": "gasoline", "from": 2024, "source": "draft", "verified": false}
+      ]},
+      {"name": "Impala", "from": 2010, "to": 2020, "engines": [
+        {"l": "3.6", "cyl": 6, "code": null, "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "2.5", "cyl": 4, "code": null, "fuel": "gasoline", "from": 2014, "source": "draft", "verified": false}
+      ]}
+    ],
+    "GMC": [
+      {"name": "Yukon", "from": 2010, "to": null, "engines": [
+        {"l": "5.3", "cyl": 8, "code": "LC9", "fuel": "gasoline", "to": 2014, "source": "draft", "verified": false},
+        {"l": "5.3", "cyl": 8, "code": "L83", "fuel": "gasoline", "from": 2015, "to": 2020, "source": "draft", "verified": false},
+        {"l": "5.3", "cyl": 8, "code": "L84", "fuel": "gasoline", "from": 2021, "source": "draft", "verified": false},
+        {"l": "6.2", "cyl": 8, "code": "L86", "fuel": "gasoline", "from": 2015, "to": 2020, "source": "draft", "verified": false},
+        {"l": "6.2", "cyl": 8, "code": "L87", "fuel": "gasoline", "from": 2021, "source": "draft", "verified": false}
+      ]},
+      {"name": "Sierra", "from": 2010, "to": null, "engines": [
+        {"l": "4.3", "cyl": 6, "code": null, "fuel": "gasoline", "from": 2014, "source": "draft", "verified": false},
+        {"l": "5.3", "cyl": 8, "code": null, "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "6.2", "cyl": 8, "code": null, "fuel": "gasoline", "source": "draft", "verified": false}
+      ]},
+      {"name": "Acadia", "from": 2010, "to": null, "engines": [
+        {"l": "3.6", "cyl": 6, "code": null, "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "2.5", "cyl": 4, "code": null, "fuel": "gasoline", "from": 2017, "source": "draft", "verified": false},
+        {"l": "2.0", "cyl": 4, "code": null, "fuel": "gasoline", "from": 2020, "source": "draft", "verified": false}
+      ]}
+    ],
+    "Cadillac": [
+      {"name": "Escalade", "from": 2010, "to": null, "engines": [
+        {"l": "6.2", "cyl": 8, "code": "L92", "fuel": "gasoline", "to": 2014, "source": "draft", "verified": false},
+        {"l": "6.2", "cyl": 8, "code": "L86", "fuel": "gasoline", "from": 2015, "to": 2020, "source": "draft", "verified": false},
+        {"l": "6.2", "cyl": 8, "code": "L87", "fuel": "gasoline", "from": 2021, "source": "draft", "verified": false}
+      ]}
+    ],
+    "Ford": [
+      {"name": "F-150", "from": 2010, "to": null, "engines": [
+        {"l": "3.5", "cyl": 6, "code": null, "fuel": "gasoline", "from": 2011, "source": "draft", "verified": false},
+        {"l": "5.0", "cyl": 8, "code": null, "fuel": "gasoline", "from": 2011, "source": "draft", "verified": false},
+        {"l": "3.7", "cyl": 6, "code": null, "fuel": "gasoline", "from": 2011, "to": 2014, "source": "draft", "verified": false},
+        {"l": "3.3", "cyl": 6, "code": null, "fuel": "gasoline", "from": 2018, "source": "draft", "verified": false},
+        {"l": "2.7", "cyl": 6, "code": null, "fuel": "gasoline", "from": 2015, "source": "draft", "verified": false},
+        {"l": "5.4", "cyl": 8, "code": null, "fuel": "gasoline", "to": 2010, "source": "draft", "verified": false}
+      ]},
+      {"name": "Explorer", "from": 2011, "to": null, "engines": [
+        {"l": "3.5", "cyl": 6, "code": null, "fuel": "gasoline", "to": 2019, "source": "draft", "verified": false},
+        {"l": "2.3", "cyl": 4, "code": null, "fuel": "gasoline", "from": 2016, "source": "draft", "verified": false},
+        {"l": "3.0", "cyl": 6, "code": null, "fuel": "gasoline", "from": 2020, "source": "draft", "verified": false}
+      ]},
+      {"name": "Expedition", "from": 2010, "to": null, "engines": [
+        {"l": "5.4", "cyl": 8, "code": null, "fuel": "gasoline", "to": 2014, "source": "draft", "verified": false},
+        {"l": "3.5", "cyl": 6, "code": null, "fuel": "gasoline", "from": 2015, "source": "draft", "verified": false}
+      ]},
+      {"name": "Edge", "from": 2010, "to": null, "engines": [
+        {"l": "3.5", "cyl": 6, "code": null, "fuel": "gasoline", "to": 2018, "source": "draft", "verified": false},
+        {"l": "2.0", "cyl": 4, "code": null, "fuel": "gasoline", "from": 2012, "source": "draft", "verified": false},
+        {"l": "2.7", "cyl": 6, "code": null, "fuel": "gasoline", "from": 2015, "to": 2018, "source": "draft", "verified": false}
+      ]},
+      {"name": "Mustang", "from": 2010, "to": null, "engines": [
+        {"l": "3.7", "cyl": 6, "code": null, "fuel": "gasoline", "from": 2011, "to": 2017, "source": "draft", "verified": false},
+        {"l": "2.3", "cyl": 4, "code": null, "fuel": "gasoline", "from": 2015, "source": "draft", "verified": false},
+        {"l": "5.0", "cyl": 8, "code": null, "fuel": "gasoline", "from": 2011, "source": "draft", "verified": false},
+        {"l": "4.6", "cyl": 8, "code": null, "fuel": "gasoline", "to": 2010, "source": "draft", "verified": false}
+      ]},
+      {"name": "Taurus", "from": 2010, "to": null, "engines": [
+        {"l": "3.5", "cyl": 6, "code": null, "fuel": "gasoline", "source": "draft", "verified": false}
+      ]},
+      {"name": "Ranger", "from": 2012, "to": null, "engines": [
+        {"l": "2.5", "cyl": 4, "code": null, "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "2.2", "cyl": 4, "code": null, "fuel": "diesel", "source": "draft", "verified": false},
+        {"l": "3.2", "cyl": 5, "code": null, "fuel": "diesel", "source": "draft", "verified": false}
+      ]}
+    ],
+    "Lincoln": [
+      {"name": "Navigator", "from": 2010, "to": null, "engines": [
+        {"l": "5.4", "cyl": 8, "code": null, "fuel": "gasoline", "to": 2014, "source": "draft", "verified": false},
+        {"l": "3.5", "cyl": 6, "code": null, "fuel": "gasoline", "from": 2015, "source": "draft", "verified": false}
+      ]}
+    ],
+    "Jeep": [
+      {"name": "Wrangler", "from": 2010, "to": null, "engines": [
+        {"l": "3.8", "cyl": 6, "code": null, "fuel": "gasoline", "to": 2011, "source": "draft", "verified": false},
+        {"l": "3.6", "cyl": 6, "code": null, "fuel": "gasoline", "from": 2012, "source": "draft", "verified": false},
+        {"l": "2.0", "cyl": 4, "code": null, "fuel": "gasoline", "from": 2018, "source": "draft", "verified": false}
+      ]},
+      {"name": "Grand Cherokee", "from": 2010, "to": null, "engines": [
+        {"l": "3.6", "cyl": 6, "code": null, "fuel": "gasoline", "from": 2011, "source": "draft", "verified": false},
+        {"l": "5.7", "cyl": 8, "code": null, "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "6.4", "cyl": 8, "code": null, "fuel": "gasoline", "from": 2012, "source": "draft", "verified": false},
+        {"l": "3.7", "cyl": 6, "code": null, "fuel": "gasoline", "to": 2010, "source": "draft", "verified": false}
+      ]},
+      {"name": "Cherokee", "from": 2014, "to": 2023, "engines": [
+        {"l": "2.4", "cyl": 4, "code": null, "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "3.2", "cyl": 6, "code": null, "fuel": "gasoline", "source": "draft", "verified": false}
+      ]},
+      {"name": "Compass", "from": 2010, "to": null, "engines": [
+        {"l": "2.4", "cyl": 4, "code": null, "fuel": "gasoline", "source": "draft", "verified": false}
+      ]}
+    ],
+    "Dodge": [
+      {"name": "Charger", "from": 2010, "to": 2023, "engines": [
+        {"l": "3.6", "cyl": 6, "code": null, "fuel": "gasoline", "from": 2011, "source": "draft", "verified": false},
+        {"l": "5.7", "cyl": 8, "code": null, "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "6.4", "cyl": 8, "code": null, "fuel": "gasoline", "from": 2012, "source": "draft", "verified": false},
+        {"l": "3.5", "cyl": 6, "code": null, "fuel": "gasoline", "to": 2010, "source": "draft", "verified": false}
+      ]},
+      {"name": "Challenger", "from": 2010, "to": 2023, "engines": [
+        {"l": "3.6", "cyl": 6, "code": null, "fuel": "gasoline", "from": 2011, "source": "draft", "verified": false},
+        {"l": "5.7", "cyl": 8, "code": null, "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "6.4", "cyl": 8, "code": null, "fuel": "gasoline", "from": 2011, "source": "draft", "verified": false},
+        {"l": "3.5", "cyl": 6, "code": null, "fuel": "gasoline", "to": 2010, "source": "draft", "verified": false}
+      ]},
+      {"name": "Durango", "from": 2011, "to": null, "engines": [
+        {"l": "3.6", "cyl": 6, "code": null, "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "5.7", "cyl": 8, "code": null, "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "6.4", "cyl": 8, "code": null, "fuel": "gasoline", "from": 2018, "source": "draft", "verified": false}
+      ]}
+    ],
+    "RAM": [
+      {"name": "1500", "from": 2011, "to": null, "engines": [
+        {"l": "3.6", "cyl": 6, "code": null, "fuel": "gasoline", "from": 2013, "source": "draft", "verified": false},
+        {"l": "5.7", "cyl": 8, "code": null, "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "4.7", "cyl": 8, "code": null, "fuel": "gasoline", "to": 2012, "source": "draft", "verified": false}
+      ]}
+    ],
+    "Renault": [
+      {"name": "Duster", "from": 2013, "to": null, "engines": [
+        {"l": "1.6", "cyl": 4, "code": "K4M", "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "2.0", "cyl": 4, "code": "F4R", "fuel": "gasoline", "source": "draft", "verified": false}
+      ]},
+      {"name": "Symbol", "from": 2013, "to": null, "engines": [
+        {"l": "1.6", "cyl": 4, "code": "K7M", "fuel": "gasoline", "source": "draft", "verified": false}
+      ]},
+      {"name": "Koleos", "from": 2010, "to": null, "engines": [
+        {"l": "2.5", "cyl": 4, "code": "QR25DE", "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "2.0", "cyl": 4, "code": "MR20DE", "fuel": "gasoline", "source": "draft", "verified": false}
+      ]},
+      {"name": "Logan", "from": 2010, "to": null, "engines": [
+        {"l": "1.6", "cyl": 4, "code": "K7M", "fuel": "gasoline", "source": "draft", "verified": false}
+      ]}
+    ],
+    "Peugeot": [
+      {"name": "301", "from": 2013, "to": null, "engines": [
+        {"l": "1.6", "cyl": 4, "code": null, "fuel": "gasoline", "source": "draft", "verified": false}
+      ]},
+      {"name": "3008", "from": 2010, "to": null, "engines": [
+        {"l": "1.6", "cyl": 4, "code": null, "fuel": "gasoline", "source": "draft", "verified": false}
+      ]},
+      {"name": "508", "from": 2011, "to": null, "engines": [
+        {"l": "1.6", "cyl": 4, "code": null, "fuel": "gasoline", "source": "draft", "verified": false}
+      ]},
+      {"name": "2008", "from": 2014, "to": null, "engines": [
+        {"l": "1.6", "cyl": 4, "code": null, "fuel": "gasoline", "source": "draft", "verified": false}
+      ]}
+    ],
+    "MG": [
+      {"name": "MG5", "from": 2012, "to": null, "engines": [
+        {"l": "1.5", "cyl": 4, "code": null, "fuel": "gasoline", "source": "draft", "verified": false}
+      ]},
+      {"name": "ZS", "from": 2017, "to": null, "engines": [
+        {"l": "1.5", "cyl": 4, "code": null, "fuel": "gasoline", "source": "draft", "verified": false}
+      ]},
+      {"name": "RX5", "from": 2017, "to": null, "engines": [
+        {"l": "1.5", "cyl": 4, "code": null, "fuel": "gasoline", "source": "draft", "verified": false}
+      ]},
+      {"name": "HS", "from": 2019, "to": null, "engines": [
+        {"l": "1.5", "cyl": 4, "code": null, "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "2.0", "cyl": 4, "code": null, "fuel": "gasoline", "source": "draft", "verified": false}
+      ]},
+      {"name": "MG6", "from": 2010, "to": null, "engines": [
+        {"l": "1.8", "cyl": 4, "code": null, "fuel": "gasoline", "to": 2016, "source": "draft", "verified": false},
+        {"l": "1.5", "cyl": 4, "code": null, "fuel": "gasoline", "from": 2017, "source": "draft", "verified": false}
+      ]}
+    ],
+    "Changan": [
+      {"name": "CS35", "from": 2013, "to": null, "engines": [
+        {"l": "1.6", "cyl": 4, "code": null, "fuel": "gasoline", "source": "draft", "verified": false}
+      ]},
+      {"name": "CS75", "from": 2014, "to": null, "engines": [
+        {"l": "1.5", "cyl": 4, "code": null, "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "1.8", "cyl": 4, "code": null, "fuel": "gasoline", "to": 2019, "source": "draft", "verified": false}
+      ]},
+      {"name": "Eado", "from": 2013, "to": null, "engines": [
+        {"l": "1.6", "cyl": 4, "code": null, "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "1.5", "cyl": 4, "code": null, "fuel": "gasoline", "from": 2018, "source": "draft", "verified": false}
+      ]}
+    ],
+    "Geely": [
+      {"name": "Emgrand", "from": 2010, "to": null, "engines": [
+        {"l": "1.5", "cyl": 4, "code": null, "fuel": "gasoline", "source": "draft", "verified": false}
+      ]},
+      {"name": "Coolray", "from": 2019, "to": null, "engines": [
+        {"l": "1.5", "cyl": 3, "code": null, "fuel": "gasoline", "source": "draft", "verified": false}
+      ]},
+      {"name": "Tugella", "from": 2020, "to": null, "engines": [
+        {"l": "2.0", "cyl": 4, "code": null, "fuel": "gasoline", "source": "draft", "verified": false}
+      ]}
+    ],
+    "Haval": [
+      {"name": "H6", "from": 2011, "to": null, "engines": [
+        {"l": "1.5", "cyl": 4, "code": null, "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "2.0", "cyl": 4, "code": null, "fuel": "gasoline", "source": "draft", "verified": false}
+      ]},
+      {"name": "Jolion", "from": 2021, "to": null, "engines": [
+        {"l": "1.5", "cyl": 4, "code": null, "fuel": "gasoline", "source": "draft", "verified": false}
+      ]}
+    ],
+    "Chery": [
+      {"name": "Tiggo 7", "from": 2017, "to": null, "engines": [
+        {"l": "1.5", "cyl": 4, "code": null, "fuel": "gasoline", "source": "draft", "verified": false}
+      ]},
+      {"name": "Tiggo 8", "from": 2019, "to": null, "engines": [
+        {"l": "1.6", "cyl": 4, "code": null, "fuel": "gasoline", "source": "draft", "verified": false},
+        {"l": "2.0", "cyl": 4, "code": null, "fuel": "gasoline", "source": "draft", "verified": false}
+      ]}
+    ]
+  }
+}

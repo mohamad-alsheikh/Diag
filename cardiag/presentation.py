@@ -535,6 +535,14 @@ def engine_option_text(option, tr: Translator) -> str:
     return ident_engine_text(ident, tr) or "-"
 
 
+def engine_choice_text(choice, tr: Translator) -> str:
+    """An engine line with the list it came from, e.g.
+    '2.5L · 4 cyl. · A25A-FKS (Gulf list, draft)' (vehicle_lists.EngineChoice)."""
+    origin = ("ident.origin_gulf_checked" if choice.verified else "ident.origin_gulf"
+              ) if choice.origin == "gulf" else "ident.origin_nhtsa"
+    return "%s (%s)" % (engine_option_text(choice.option, tr), tr(origin))
+
+
 def vehicle_name(make: str | None, model: str | None) -> str | None:
     """'Toyota Camry'. The model is left out when the make already says it."""
     if make and model and model.lower() not in make.lower():

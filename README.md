@@ -121,8 +121,12 @@ click **Connect**, then **Continue**.
     NHTSA does not know the car, for example a European or Gulf car. Pick the
     model from the make's list for that year, then the engine from that
     model's list (size, cylinders, fuel), or choose "Other" and type the
-    values. The lists come from the NHTSA database on this computer; without
-    it, type the values. Every field is optional and Continue never waits for
+    values. The lists come from two places: our Gulf list (models and engines
+    sold in the GCC, for all common Japanese, Korean, European, American and
+    Chinese brands) and the NHTSA database on this computer (US and Canadian
+    cars). Each engine line says which list it is from. The Gulf list is a
+    first draft: its lines say "not checked" until they are confirmed on a
+    real car. Every field is optional and Continue never waits for
     it. When NHTSA knows the car, the same button says **Edit model and
     engine...**. What you enter is kept until you go back to the brands (it is
     never saved to disk) and is marked "Entered by the technician" on step 2
@@ -328,6 +332,8 @@ diag/
 │  │                          (en/obdex_generic.json: generic codes from OBDex,
 │  │                          ar/obdex_generic.json: their Arabic translation)
 │  ├─ data/dtc/glossary_ar.json  fixed Arabic word for each English term
+│  ├─ data/vehicles/gulf.json  Gulf models and engines (draft), each line
+│  │                          with its source and verified true/false
 │  ├─ data/brands/*.json      module addresses, names (ar/en), data identifiers,
 │  │                          each with its source and verified true/false
 │  │                          (index.json: the brand list on the first screen,
@@ -345,6 +351,7 @@ diag/
 │  │                          convert.py (NHTSA's .sql file -> vpic.sqlite),
 │  │                          decoder.py (NHTSA's own decoding steps, in Python),
 │  │                          catalog.py (model and engine lists for step 2)
+│  ├─ vehicle_lists.py        Gulf list + NHTSA lists for the model and engine window
 │  ├─ vehicle_ident.py        model, engine and their source for the VIN in use
 │  │                          (NHTSA or typed by the technician)
 │  ├─ connect_flow.py         step 2: what it shows, when Continue is allowed
@@ -396,6 +403,9 @@ transport under the same layer.
   Brand module data lives in `cardiag/data/brands/<brand>.json`. Every module and
   data identifier must give its `source` and `verified` (true/false), or the
   file is refused. Unverified entries are labelled as such in the window and PDF.
+  The Gulf model and engine list (`cardiag/data/vehicles/gulf.json`) follows
+  the same rule: every engine line has `source` and `verified`, and a test
+  checks that no line is verified yet.
 * **Read-only, enforced in one place.** Every request to a module passes
   `diag/services.py`. Allowed: session control (default / extended only),
   tester present, read codes, read data / identification, and clear codes
