@@ -660,7 +660,8 @@ class App:
                            known=self.obd is not None)
 
     def read_vin(self):
-        """'Read VIN from car' on step 2 (the VIN is also read on connect)."""
+        """'Read VIN from car' on step 2. Connect does not read the VIN: the
+        car's details show only after this button."""
         if not self.obd or self.vin_reading or self.screen != "connect":
             return
         self.vin_reading = True
@@ -1296,7 +1297,9 @@ class App:
             obd = ObdClient(bus)
             try:
                 opt = obd.connect(option)
-                info = self._collect_info(obd)
+                # the VIN is read only when the technician clicks
+                # "Read VIN from car" on step 2
+                info = self._collect_info(obd, with_vin=False)
             except Exception:
                 bus.shutdown()
                 raise
@@ -1331,10 +1334,14 @@ class App:
         self.worker.submit(job, ok, err)
 
     @staticmethod
-    def _collect_info(obd: ObdClient) -> dict:
+    def _collect_info(obd: ObdClient, with_vin: bool = True) -> dict:
+        """What the car tells on connect. Without with_vin there is no "vin"
+        key: step 2 then asks the technician to read it."""
         info = {"protocol": obd.protocol.label}
-        for key, fn in (("names", obd.read_ecu_names), ("vin", obd.read_vin),
-                        ("supported", obd.read_supported_pids),
+        reads = [("names", obd.read_ecu_names)]
+        if with_vin:
+            reads.append(("vin", obd.read_vin))
+        for key, fn in (*reads, ("supported", obd.read_supported_pids),
                         ("odometer", obd.read_odometer),
                         ("battery", obd.battery_voltage)):
             try:

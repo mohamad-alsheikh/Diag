@@ -243,6 +243,7 @@
   "connect.src_manual": "Typed by hand",
   "connect.unknown": "Unknown",
   "connect.need_connection": "Turn the ignition on, then press Connect.",
+  "connect.read_vin_next": "Connected. Click \"Read VIN from car\" to show the car's details, or type the VIN.",
   "connect.reading_vin": "Reading the VIN...",
   "connect.no_vin": "The car did not give its VIN. Enter it by hand, or continue without it.",
   "connect.vin_read_ok": "VIN read from the car.",

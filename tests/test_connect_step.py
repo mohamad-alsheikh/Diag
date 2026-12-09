@@ -172,6 +172,16 @@ class StepViewTests(unittest.TestCase):
         self.assertTrue(v.offer_skip)
         self.assertTrue(v.manual_allowed)
 
+    def test_vin_not_read_yet(self):
+        # Connect does not read the VIN: the technician is asked to read it
+        v = cf.step_view(True, None, None, brand("kia"), vin_tried=False)
+        self.assertEqual(v.message_key, "connect.read_vin_next")
+        self.assertFalse(v.can_continue)
+        self.assertTrue(v.offer_skip)
+        self.assertTrue(v.manual_allowed)
+        v = cf.step_view(True, None, None, brand("kia"), vin_read=False, vin_tried=False)
+        self.assertEqual(v.message_key, "connect.reading_vin")
+
     def test_typed_vin(self):
         v = cf.step_view(True, None, LEXUS_VIN, self.toyota)
         self.assertEqual((v.source, v.check, v.can_continue), ("manual", V.MATCH, True))
@@ -247,10 +257,40 @@ class ConnectStepWindowTests(unittest.TestCase):
         self.app.choose_brand(brand(key) if key else None)
         self.assertEqual(self.app.screen, "connect")
 
-    def connect(self):
+    def connect(self, read_vin=True):
+        """Connect, then (as the technician does) click "Read VIN from car"."""
         self.app.connect()
         self.wait(lambda: self.app.obd is not None and not self.app.connecting)
         self.root.update()
+        if read_vin:
+            self.page().read_vin_btn.invoke()
+            self.wait(lambda: not self.app.vin_reading)
+            self.root.update()
+
+    def test_connect_does_not_read_the_vin(self):
+        self.choose("toyota")
+        page, app = self.page(), self.app
+        with patch.object(self.app_mod.ObdClient, "read_vin",
+                          wraps=None, return_value=SIM_VIN) as read_vin:
+            self.connect(read_vin=False)
+            read_vin.assert_not_called()
+            self.assertNotIn("vin", app.info)
+            self.assertIsNone(page.view.vin)
+            self.assertEqual(page.view.message_key, "connect.read_vin_next")
+            self.assertEqual(page.fields["vin"].get(), "-")
+            self.assertEqual(str(page.read_vin_btn["state"]), "normal")
+            self.assertEqual(str(page.read_vin_btn["style"]), "Accent.TButton")
+            self.assertEqual(str(page.continue_btn["state"]), "disabled")
+            self.assertTrue(page.skip_btn.winfo_manager())       # can still go on without
+            self.assertEqual(str(page.vin_entry["state"]), "normal")  # or type it
+            page.read_vin_btn.invoke()                           # the technician clicks
+            self.wait(lambda: not app.vin_reading)
+            self.root.update()
+            read_vin.assert_called_once()
+        self.assertEqual(page.view.vin, SIM_VIN)
+        self.assertEqual(page.fields["vin"].get(), SIM_VIN)
+        self.assertEqual(str(page.read_vin_btn["style"]), "TButton")
+        self.assertEqual(str(page.continue_btn["state"]), "normal")
 
     def page(self):
         return self.app.connect_page

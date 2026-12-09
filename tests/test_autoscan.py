@@ -299,6 +299,8 @@ class AutoScanWindowTests(unittest.TestCase):
         app.choose_brand(find_brand(app.brand_entries, brand_key) if brand_key else None)
         app.connect()
         self.wait(lambda: app.session.state == qs.CONNECTED)
+        app.read_vin()                                 # Connect does not read it
+        self.wait(lambda: not app.vin_reading)
         app.continue_to_main()                              # starts the scan by itself
         self.wait(lambda: not app.quick_running and not app.session.busy)
         self.root.update()

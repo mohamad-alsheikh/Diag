@@ -36,10 +36,11 @@ class StepView:
 
 
 def step_view(connected: bool, car_vin: str | None, manual_vin: str | None, choice,
-              vin_read: bool = True, makes=None) -> StepView:
+              vin_read: bool = True, makes=None, vin_tried: bool = True) -> StepView:
     """car_vin: the VIN read from the car (only while connected); vin_read:
-    a read was tried on this connection; choice: the brand entry from the
-    first screen, or None for Generic OBD2."""
+    no read is running now; vin_tried: "Read VIN from car" was clicked on
+    this connection (Connect itself does not read the VIN); choice: the
+    brand entry from the first screen, or None for Generic OBD2."""
     car_vin = car_vin if connected else None
     vin = car_vin or manual_vin
     source = "car" if car_vin else ("manual" if manual_vin else None)
@@ -60,6 +61,9 @@ def step_view(connected: bool, car_vin: str | None, manual_vin: str | None, choi
         if not vin_read:
             return StepView(**common, message_key="connect.reading_vin", level=INFO,
                             can_continue=False, offer_skip=False)
+        if not vin_tried:
+            return StepView(**common, message_key="connect.read_vin_next", level=INFO,
+                            can_continue=False, offer_skip=True)
         return StepView(**common, message_key="connect.no_vin", level=WARN,
                         can_continue=False, offer_skip=True)
     key, level = {

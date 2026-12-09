@@ -272,6 +272,8 @@ class QuickScanWindowTests(unittest.TestCase):
         self.assertEqual(app.session.state, qs.DISCONNECTED)
         app.connect()                                   # the simulator is the only interface
         self.wait(lambda: app.session.state == qs.CONNECTED)
+        app.read_vin()                                 # Connect does not read it
+        self.wait(lambda: not app.vin_reading)
         with patch.object(app, "quick_scan"):
             app.continue_to_main()
         self.assertEqual(app.screen, "main")

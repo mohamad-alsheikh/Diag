@@ -199,7 +199,7 @@ class ConnectPage:
         connected = app.obd is not None
         app.check_ident()
         view = step_view(connected, app.info.get("vin"), app.manual_vin, app.choice,
-                         vin_read=not app.vin_reading)
+                         vin_read=not app.vin_reading, vin_tried="vin" in app.info)
         self.view = view
         T, U = app.T, app.U
 
@@ -212,7 +212,11 @@ class ConnectPage:
             self.state_var.set(T("connect.state_not_connected"))
 
         busy = app.connecting or app.closing or app.vin_reading
-        self.read_vin_btn.configure(state="normal" if connected and not busy else "disabled")
+        self.read_vin_btn.configure(
+            state="normal" if connected and not busy else "disabled",
+            # blue while reading the VIN is the next thing to do
+            style="Accent.TButton" if view.message_key == "connect.read_vin_next"
+            else "TButton")
         manual = "normal" if view.manual_allowed else "disabled"
         self.vin_entry.configure(state=manual)
         self.use_vin_btn.configure(state=manual)

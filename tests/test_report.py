@@ -479,6 +479,8 @@ class SaveReportWindowTests(WindowTestBase):
         app.choose_brand(find_brand(app.brand_entries, "toyota"))
         app.connect()
         self.wait(lambda: app.session.state == qs.CONNECTED)
+        app.read_vin()                                 # Connect does not read it
+        self.wait(lambda: not app.vin_reading)
         with patch.object(app, "quick_scan"):
             app.continue_to_main()
         app.quick_scan()

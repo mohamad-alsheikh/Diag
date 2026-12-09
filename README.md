@@ -107,8 +107,9 @@ click **Connect**, then **Continue**.
   the top.
   * Pick the cable (**Interface**) and **Protocol**, then click **Connect**. The
     page shows the connection state and the battery voltage.
-  * The VIN is read from the car when it connects (**Read VIN from car** reads it
-    again). If the car does not give it, type it by hand: 17 letters and
+  * **Connect** only connects to the car. Then click **Read VIN from car**
+    (it turns blue when it is the next step): the car's details show after
+    that. If the car does not give the VIN, type it by hand: 17 letters and
     numbers, never I, O or Q.
   * The page then shows the VIN, the manufacturer and model year from the VIN,
     and the module (ECU) name if the car reports one.
