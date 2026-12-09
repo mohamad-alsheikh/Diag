@@ -141,13 +141,14 @@ click **Connect**, then **Continue**.
     not in our list, you may continue after checking the car yourself. The
     WMI lists are in `index.json`; they are not yet checked on real cars.
   * There is no way on without a VIN: if the car does not give it, type it.
-  * **Continue** opens step 3. The connection stays open.
+  * **Continue** opens step 3. The connection stays open. Nothing is
+    scanned yet: press **Fault Scan** when you are ready.
 * **Step 3 layout:** a menu on the side (on the right in Arabic) with
   **Auto scan**, **Control units**, **Live data** and **Report** (and the
   **Session log** at the bottom). There is no service, coding or programming
-  entry: CarDiag only reads. The footer is one line: the VIN, the brand and
-  year and the warning light, then the buttons. **Report**, **Quick Erase**,
-  **Fault Scan** (scan again), **Stop** and **Enter System** are shown only
+  entry: CarDiag only reads. The footer shows the VIN, with the make, model
+  and year under it, then the warning light and the buttons. **Report**,
+  **Quick Erase**, **Fault Scan**, **Stop** and **Enter System** are shown only
   on the Auto scan page. **Back (Esc)** is on every page. On a narrow window
   the warning light is hidden first; if the VIN still does not fit, it moves
   to its own line above the buttons. The protocol is shown when you hover
@@ -161,12 +162,14 @@ click **Connect**, then **Continue**.
     connection to Windows' own test address (`www.msftconnecttest.com`) and
     closes it: no data is sent, so no car or customer data leaves the
     computer. It checks once every 30 seconds, in the background.
+  * **ODO**: the odometer, read from the car on Connect (OBD2 PID A6).
+    Many cars do not report it: then it shows "--".
 * **Back** (or **Esc**): step 3 goes back to step 2 and stays connected. If
   Quick Scan is running, it stops first and keeps the results already collected.
   Step 2 goes back to the brands and disconnects first.
-* **Quick Scan:** entering step 3 starts Quick Scan automatically. It reads the vehicle
-  information, the OBD2 fault codes (stored, pending, permanent) and, for
-  Toyota, every module in the brand file. **Fault Scan** runs it again;
+* **Quick Scan:** **Fault Scan** starts it (entering step 3 does not). It reads
+  the vehicle information, the OBD2 fault codes (stored, pending, permanent)
+  and, for Toyota, every module in the brand file. **Fault Scan** runs it again;
   **Stop** (next to it) ends it after the current step. It only reads: it
   sends no new kinds of requests. In generic OBD2 mode it never asks the
   modules.
@@ -371,8 +374,8 @@ diag/
 │  │                          connect_page.py (step 2), side_menu.py,
 │  │                          autoscan_page.py and topology_view.py (step 3
 │  │                          Auto scan), units_page.py (Control units: tiles
-│  │                          and one unit's page), status_icons.py (battery, VCI and
-│  │                          internet icons), mil_icon.py (yellow check-engine
+│  │                          and one unit's page), status_icons.py (battery, VCI,
+│  │                          internet icons and the odometer), mil_icon.py (yellow check-engine
 │  │                          symbol), report_form.py (report details
 │  │                          window), vehicle_form.py (model and engine
 │  │                          window), widgets.py, dialogs.py

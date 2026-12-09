@@ -415,10 +415,15 @@ class App:
         info = self.footer_info = tk.Frame(bar, bg=bg)
         self.footer_bar, self.footer_buttons = bar, buttons
         info.pack(side=s, fill="x", expand=True, padx=(10, 4) if not self.rtl else (4, 10))
-        tk.Label(info, textvariable=self.info_vars["vin"], font=("Consolas", 12, "bold"),
-                 bg=bg).pack(side=s)
-        tk.Label(info, textvariable=self.info_vars["brand"], font=FONT_BOLD,
-                 bg=bg).pack(side=s, padx=12)
+        # the VIN (smaller) with the car's make, model and year under it
+        car = tk.Frame(info, bg=bg)
+        car.pack(side=s, padx=(0, 12) if not self.rtl else (12, 0))
+        self.footer_vin = tk.Label(car, textvariable=self.info_vars["vin"],
+                                   font=("Consolas", 10, "bold"), bg=bg)
+        self.footer_vin.pack(side="top", anchor=self.anchor)
+        self.footer_car = tk.Label(car, textvariable=self.info_vars["brand"],
+                                   font=("Segoe UI", 10), fg="#334155", bg=bg)
+        self.footer_car.pack(side="top", anchor=self.anchor)
         # last, so it is the first thing cut on a narrow window
         self.mil_label = tk.Label(info, textvariable=self.info_vars["mil"], font=("Segoe UI", 9),
                                   fg=MUTED, bg=bg)
@@ -704,8 +709,8 @@ class App:
         log.info("Step 3 opened (VIN check: %s)", view.check)
         self.screen = "main"
         self._build_ui()
+        # the scan starts only when the technician presses Fault Scan
         self._set_status(self.tr("status.connected", protocol=self.info.get("protocol", "-")))
-        self.quick_scan()
 
     def vehicle_vin(self) -> str | None:
         """The VIN in use: read from the car, else the one typed on step 2."""
@@ -1100,6 +1105,7 @@ class App:
         icons.vci_name = self._vci_name()
         icons.protocol = self.info.get("protocol") if self.obd is not None else None
         icons.online = self.online
+        icons.odometer = self.info.get("odometer") if self.obd is not None else None
         icons.refresh()
 
     def _start_internet_check(self):
@@ -1384,6 +1390,7 @@ class App:
         self.info_vars["vin"].set(self.U(vin) if vin else self.T("vehicle.not_reported"))
         self.info_vars["protocol"].set(info.get("protocol", "-"))
         self._show_battery(info.get("battery"))
+        self.status_icons.set_odometer(info.get("odometer"))
         self.info_vars["mil"].set(self.U(self.tr("footer.mil", value=mil_text(info.get("mil"),
                                                                               self.tr))))
         self._queue_fit_footer()

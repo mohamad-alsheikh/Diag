@@ -9,6 +9,7 @@
   "bar.protocol": "البروتوكول:",
   "bar.connect": "اتصال",
   "bar.disconnect": "قطع الاتصال",
+  "bar.odo": "العداد: {value}",
   "bar.battery": "البطارية: {value}",
 
   "device.simulator": "المحاكي (بدون سيارة)",

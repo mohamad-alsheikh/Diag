@@ -9,6 +9,7 @@
   "bar.protocol": "Protocol:",
   "bar.connect": "Connect",
   "bar.disconnect": "Disconnect",
+  "bar.odo": "ODO: {value}",
   "bar.battery": "Battery: {value}",
 
   "device.simulator": "Simulator (no car needed)",

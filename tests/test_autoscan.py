@@ -301,7 +301,10 @@ class AutoScanWindowTests(unittest.TestCase):
         self.wait(lambda: app.session.state == qs.CONNECTED)
         app.read_vin()                                 # Connect does not read it
         self.wait(lambda: not app.vin_reading)
-        app.continue_to_main()                              # starts the scan by itself
+        app.continue_to_main()
+        self.assertFalse(app.quick_running)                # only Fault Scan starts it
+        self.assertEqual(app.session.state, qs.CONNECTED)
+        app.quick_btn.invoke()
         self.wait(lambda: not app.quick_running and not app.session.busy)
         self.root.update()
         return app
@@ -494,6 +497,13 @@ class AutoScanWindowTests(unittest.TestCase):
         self.assertIs(icons.online, False)
         self.assertEqual(icons.tips["internet"].text, app.U(app.tr("header.net_off")))
         self.assertGreaterEqual(app.net_checker.interval, 30)
+        # odometer: read on Connect, next to the icons
+        from cardiag.presentation import odometer_text
+        self.assertIsNotNone(app.info.get("odometer"))
+        self.assertEqual(icons.odo.cget("text"), app.U(odometer_text(app.info["odometer"], app.tr)))
+        self.assertIn(app.tr("unit.km"), icons.odo.cget("text"))
+        app._show_info({**app.info, "odometer": None})
+        self.assertEqual(icons.odo.cget("text"), app.U(app.tr("bar.odo", value="--")))
         # the icons sit side by side in the top bar; the old battery text is gone
         self.assertEqual(icons.winfo_manager(), "pack")
         self.assertNotIn(app.batt_var._name, [str(w.cget("textvariable"))
@@ -539,12 +549,15 @@ class AutoScanWindowTests(unittest.TestCase):
         app.esc_btn.invoke()
         self.wait(lambda: app.screen == "connect")
 
-    def test_footer_is_one_line_with_the_vin_and_car(self):
+    def test_footer_has_the_vin_above_the_car(self):
         app = self.open()
-        vin, car = app.footer_info.winfo_children()[:2]
+        vin, car = app.footer_vin, app.footer_car
         self.assertEqual(str(vin.cget("textvariable")), str(app.info_vars["vin"]))
         self.assertEqual(str(car.cget("textvariable")), str(app.info_vars["brand"]))
-        self.assertEqual(vin.pack_info()["side"], car.pack_info()["side"])   # side by side
+        self.assertIs(vin.master, car.master)
+        self.assertEqual((vin.pack_info()["side"], car.pack_info()["side"]), ("top", "top"))
+        self.assertIn("Toyota", car.cget("text") or app.info_vars["brand"].get())
+        self.assertIn("2002", app.info_vars["brand"].get())
         self.assertIs(app.footer_info.master, app.footer_bar)                # in the footer
         self.assertIn(app.tr("footer.mil", value=""), app.info_vars["mil"].get())
         # the protocol moved into the VCI hover text
@@ -569,7 +582,7 @@ class AutoScanWindowTests(unittest.TestCase):
                             time.sleep(0.02)
                         where = (lang, key, size)
                         bar = app.footer_bar
-                        for w in app.footer_info.winfo_children()[:2]:      # VIN and car
+                        for w in (app.footer_vin, app.footer_car):
                             self.assertGreaterEqual(w.winfo_width(), w.winfo_reqwidth(), where)
                         buttons = [app.esc_btn] + (list(app.page_buttons.winfo_children())
                                                    if key == "auto_scan" else [])

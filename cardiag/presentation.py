@@ -357,6 +357,17 @@ def battery_level(volts) -> str:
     return BATTERY_LOW if volts <= 12.0 else BATTERY_OK
 
 
+def odometer_text(km, tr: Translator) -> str:
+    """The header's 'ODO: 123,456 km'; '--' when the car did not report it
+    (PID A6 is missing on many cars)."""
+    if km is None:
+        value = "--"
+    else:
+        from .report.details import format_km
+        value = f"{format_km(km)} {tr('unit.km')}"
+    return tr("bar.odo", value=value)
+
+
 def header_tips(tr: Translator, volts, vci_name: str | None, online: bool | None,
                 protocol: str | None = None) -> dict[str, str]:
     """Hover texts of the three header icons. vci_name is None when no

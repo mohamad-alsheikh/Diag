@@ -100,6 +100,12 @@ class FormattingTests(unittest.TestCase):
         self.assertEqual(module_label(0x7E9, None, "transmission", EN),
                          f"{EN('ecu.transmission')} [7E9]")
 
+    def test_odometer_text(self):
+        from cardiag.presentation import odometer_text
+        self.assertEqual(odometer_text(123456.7, EN), "ODO: 123,457 km")
+        self.assertEqual(odometer_text(None, EN), "ODO: --")
+        self.assertEqual(odometer_text(0, AR), AR("bar.odo", value="0 " + AR("unit.km")))
+
     def test_mil_and_battery(self):
         self.assertIn("2", mil_text(MonitorStatus(True, 2), EN))
         self.assertNotEqual(mil_text(MonitorStatus(False, 0), AR), mil_text(MonitorStatus(True, 0), AR))

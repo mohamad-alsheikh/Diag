@@ -327,7 +327,9 @@ class ConnectStepWindowTests(unittest.TestCase):
         self.assertIs(self.app.obd, obd)                        # connection kept open
         self.assertEqual(self.app.info_vars["interface"].get(), self.app.T("device.simulator"))
         self.assertIsNone(self.app.dtcs)                        # Quick Scan reads them
-        self.assertTrue(self.app.quick_running)                  # starts on step 3 entry
+        self.assertFalse(self.app.quick_running)                 # only Fault Scan starts it
+        self.app.quick_btn.invoke()
+        self.assertTrue(self.app.quick_running)
         self.assertEqual(str(self.app.stop_btn["state"]), "normal")
         self.assertFalse(hasattr(self.app, "connect_page") and self.app.connect_page)
         self.wait(lambda: not self.app.quick_running)
