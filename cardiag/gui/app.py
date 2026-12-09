@@ -28,7 +28,7 @@ from ..applog import LOG_DIR, setup_logging
 from ..erase import apply_result, plan_quick_erase, run_quick_erase
 from ..brand_index import load_brand_index
 from ..i18n import LANGUAGES, Translator
-from ..diag import NOT_SCANNED, BrandDataError, ModuleResult, load_brand
+from ..diag import NOT_SCANNED, BrandDataError, ModuleResult, load_brand, rescan_module
 from ..j2534 import PYTHON_BITS, J2534Error, list_devices
 from ..j2534 import constants as J2534
 from ..obd import PIDS, PROTOCOLS, ObdClient, ObdCommunicationError, ObdError
@@ -144,6 +144,7 @@ class App:
         self.closing = False
         self.connecting = False
         self.report_busy = False
+        self.unit_reading = False
         self.close_timeout_id = None
         self.report_details = ReportDetails()   # typed before saving; kept for the session
         self.scan_time: datetime | None = None   # when the last Quick Scan ended
@@ -436,11 +437,24 @@ class App:
             if name != "stop_btn":          # shown in Fault Scan's place while scanning
                 b.pack(side=s, padx=3)
             setattr(self, name, b)
+        # an open control unit: Erase, Read, Search Google, Search YouTube
+        self.unit_buttons = tk.Frame(buttons, bg=bg)
+        unit_specs = [("unit_erase_btn", "unitpage.erase", lambda: self.clear_unit_codes()),
+                      ("unit_read_btn", "unitpage.read", lambda: self.read_unit_codes()),
+                      ("google_btn", "search.google", lambda: self._web_search("unit", GOOGLE)),
+                      ("youtube_btn", "search.youtube", lambda: self._web_search("unit", YOUTUBE))]
+        for name, key, command in unit_specs:
+            b = ttk.Button(self.unit_buttons, text=self.T(key), command=command, width=14,
+                           style="Footer.TButton")
+            b.pack(side=s, padx=3)
+            setattr(self, name, b)
+        # the code picked in the open unit's table; the two search buttons use it
+        self.unit_search = {"code": None, "buttons": (self.google_btn, self.youtube_btn)}
         self.esc_btn = ttk.Button(buttons, text=self.T("action.esc"), command=self.go_connect,
                                   width=12, style="Footer.TButton")
         self.esc_btn.pack(side=s, padx=3)
         self.back_btn = self.esc_btn
-        self._show_page_buttons(True)
+        self._show_page_buttons("auto_scan")
         self.footer_wrapped = False
         bar.bind("<Configure>", lambda e: self._fit_footer())
 
@@ -465,7 +479,8 @@ class App:
         info, s = self.footer_info, self.start
         car = sum(w.winfo_reqwidth() + 12 for w in info.winfo_children())
         # measured from the buttons shown now (the frame's own size updates later)
-        shown = [self.esc_btn] + ([self.page_buttons] if self.page_buttons.winfo_manager() else [])
+        shown = [self.esc_btn] + [f for f in (self.page_buttons, self.unit_buttons)
+                                  if f.winfo_manager()]
         room = width - sum(w.winfo_reqwidth() + 8 for w in shown) - 40
         wrap = room < car
         if wrap != self.footer_wrapped:
@@ -477,12 +492,14 @@ class App:
                 info.pack(side=s, fill="x", expand=True, after=self.footer_buttons,
                           padx=(10, 4) if not self.rtl else (4, 10))
 
-    def _show_page_buttons(self, show: bool):
-        """The Auto scan buttons, before Back (Esc); Back alone on other pages."""
-        if show and not self.page_buttons.winfo_manager():
-            self.page_buttons.pack(side=self.start, before=self.esc_btn)
-        elif not show and self.page_buttons.winfo_manager():
-            self.page_buttons.pack_forget()
+    def _show_page_buttons(self, which: str | None):
+        """The footer's buttons before Back (Esc): the Auto scan ones
+        ("auto_scan"), an open unit's ones ("unit"), or none."""
+        for key, frame in (("auto_scan", self.page_buttons), ("unit", self.unit_buttons)):
+            if key == which and not frame.winfo_manager():
+                frame.pack(side=self.start, before=self.esc_btn)
+            elif key != which and frame.winfo_manager():
+                frame.pack_forget()
         self._queue_fit_footer()      # after the buttons are measured again
 
     def _car_facts(self):
@@ -524,11 +541,13 @@ class App:
         current = self.nb.select()
         if current == str(self.units_tab):
             if self.open_unit is not None:
+                # where it was opened > the unit > the section (the short
+                # name: the full one would push the section out of the header)
                 row = self.units_page.rows.get(self.open_unit)
-                name = (row.full_name or row.name) if row else ""
-                if self.unit_section == LIVE:
-                    return path_text([name, self.tr("menu.live")], self.rtl)
-                return name
+                name = row.name if row else ""
+                where = "menu.auto_scan" if self.unit_from == AUTO_SCAN else "menu.units"
+                return path_text([self.tr(where), name,
+                                  self.tr(f"unitpage.menu.{self.unit_section}")], self.rtl)
             return self.tr("menu.units")
         if current == str(self.log_tab):
             return self.tr("menu.log")
@@ -828,7 +847,14 @@ class App:
         if not hasattr(self, "menu"):
             return
         current = self.nb.select()
-        self._show_page_buttons(current == str(self.vehicle_tab))
+        unit_open = current == str(self.units_tab) and self.open_unit is not None
+        self._show_page_buttons("auto_scan" if current == str(self.vehicle_tab)
+                                else "unit" if unit_open else None)
+        # an open unit has its own menu: the main one makes way for it
+        if unit_open and self.menu.winfo_manager():
+            self.menu.pack_forget()
+        elif not unit_open and not self.menu.winfo_manager():
+            self.menu.pack(side=self.start, fill="y", before=self.nb)
         if current == str(self.units_tab):
             live = self.open_unit is not None and self.unit_section == LIVE
             self.menu.set_active("live" if live else "units")
@@ -963,30 +989,61 @@ class App:
             return
         self._run_erase(obd, plan, tr("unitpage.clear_title", unit=row.name), row.key)
 
-    # ---------------------------------------------------------------- web search
-    def _build_search_bar(self, parent, tab: str) -> dict:
-        """'Search Google' / 'Search YouTube' for the code clicked in a code list."""
-        bar = ttk.Frame(parent)
-        code_var = tk.StringVar(value=self.U(self.tr("search.pick_code")))
-        google = ttk.Button(bar, text=self.T("search.google"), state="disabled",
-                            command=lambda: self._web_search(tab, GOOGLE))
-        youtube = ttk.Button(bar, text=self.T("search.youtube"), state="disabled",
-                             command=lambda: self._web_search(tab, YOUTUBE))
-        ttk.Label(bar, textvariable=code_var, font=FONT, foreground=MUTED).pack(side=self.start)
-        google.pack(side=self.start, padx=(12, 0) if not self.rtl else (0, 12))
-        youtube.pack(side=self.start, padx=6)
-        ttk.Checkbutton(bar, text=self.T("search.in_arabic"),
-                        variable=self.search_arabic).pack(side=self.start, padx=6)
-        return {"bar": bar, "code": None, "code_var": code_var, "buttons": (google, youtube)}
+    def read_unit_codes(self):
+        """The unit page's Read: this unit's codes again (OBD2 Mode 03/07/0A
+        and, for a brand module, the module's read-only requests). Nothing
+        is cleared."""
+        if not self.obd or self.clear_pending or self.quick_running or self.unit_reading:
+            return
+        row = self.units_page.rows.get(self.open_unit) if self.open_unit else None
+        if row is None:
+            return
+        obd, bus, brand = self.obd, self.bus, self.brand
+        module = (next((m for m in brand.modules if m.uid == row.module_uid), None)
+                  if brand is not None and row.module_uid is not None else None)
+        self.stop_live()
+        self.unit_reading = True
+        self._set_connected(True)
+        self._set_status(self.tr("unitpage.reading"))
 
+        def work():
+            dtcs = obd.read_dtcs() if row.obd_ecu is not None else None
+            mil = self._read_mil(obd) if row.obd_ecu is not None else None
+            fresh = rescan_module(bus, brand, module) if module is not None else None
+            return dtcs, mil, fresh
+
+        def done(got):
+            self.unit_reading = False
+            dtcs, mil, fresh = got
+            if self.obd is not obd:
+                return
+            if dtcs is not None:
+                self.dtcs, self.obd_error_key = dtcs, None
+            if mil is not None and self.info is not None:
+                self.info.update(mil)
+            if fresh is not None:
+                old = self.module_results or [ModuleResult(m, NOT_SCANNED) for m in brand.modules]
+                self.module_results = [fresh if r.module.uid == fresh.module.uid else r
+                                       for r in old]
+            self._show_summary()
+            fresh_row = self._summary().row(row.key)
+            self._set_status(self.tr("unitpage.read_done",
+                                     count=(fresh_row.count or 0) if fresh_row else 0))
+
+        def failed(error):
+            self.unit_reading = False
+            self._set_connected(self.obd is not None)
+            log.warning("Reading the unit's codes failed: %s", error)
+            self._set_status(self.tr("unitpage.read_failed"))
+        self.worker.submit(work, done, failed)
+
+    # ---------------------------------------------------------------- web search
     def _search_parts(self, tab: str) -> dict:
-        return self.units_page.search
+        return self.unit_search
 
     def _code_selected(self, tab: str, code: str | None):
         parts = self._search_parts(tab)
         parts["code"] = code
-        parts["code_var"].set(self.U(self.tr("search.selected", code=code) if code
-                                     else self.tr("search.pick_code")))
         for b in parts["buttons"]:
             b.configure(state="normal" if code else "disabled")
 
@@ -1266,9 +1323,12 @@ class App:
         elif not self.quick_running and not scan_shown:
             self.quick_btn.pack(side=self.start, padx=3, before=self.stop_btn)
             self.stop_btn.pack_forget()
-        _, plan = self._unit_plan()
-        self.units_page.clear_btn.configure(
+        row, plan = self._unit_plan()
+        busy = busy or self.unit_reading
+        self.unit_erase_btn.configure(
             state="normal" if connected and not busy and plan and not plan.empty else "disabled")
+        self.unit_read_btn.configure(
+            state="normal" if connected and not busy and row is not None else "disabled")
 
     def _set_connect_controls(self, connected: bool):
         self.connect_btn.configure(text=self.T("bar.disconnect") if connected else self.T("bar.connect"),

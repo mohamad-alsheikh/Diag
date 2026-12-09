@@ -4,9 +4,12 @@
     brand tiles on the first screen. It is the same list as Auto scan
     (quickscan.build_summary): a unit that answers OBD2 and the module scan
     (e.g. the engine) is ONE tile.
-  * A click on a tile opens that control unit: a header (name, status,
-    address, Back) and a small menu with ECU information, Fault codes and
-    Live data. Back (or Esc) returns to the tiles.
+  * A click on a tile (or opening a unit from Auto scan) shows that
+    control unit: its own menu (ECU information, Trouble codes, Live data)
+    in the main menu's place, and the section with a title bar. Trouble
+    codes is a table: DTC, status (stored, pending, ...) and description.
+    The buttons (Erase, Read, Search Google / YouTube, ESC) are in the
+    window's footer. ESC returns to the tiles or to Auto scan.
 
 The page only shows what was already read: opening a unit or one of its
 sections sends nothing to the car. The window (gui/app.py) does the car
@@ -19,13 +22,13 @@ import tkinter as tk
 from tkinter import ttk
 
 from ..brand_index import grid_columns, grid_positions
-from ..presentation import (unit_code_groups, unit_info_sections, unit_status_text,
+from ..presentation import (unit_info_sections, unit_list_codes, unit_status_text,
                             units_count_text)
 from ..quickscan import SYS_FAULTS, SYS_NO_ANSWER, SYS_OK, ScanSummary, SystemRow
 from ..topology import COLORS
 from .home import ACCENT, BG, BORDER, MUTED, TEXT, TILE_BG, TILE_HOVER
-from .side_menu import LIGHT, SideMenu
-from .widgets import CodesView, ScrollableFrame
+from .side_menu import SideMenu
+from .widgets import ScrollableFrame
 
 FONT = ("Segoe UI", 10)
 FONT_BOLD = ("Segoe UI", 10, "bold")
@@ -34,6 +37,14 @@ NAME_CHARS = 20           # characters per line of a unit name on a tile
 INFO, CODES, LIVE = "info", "codes", "live"
 SECTIONS = (INFO, CODES, LIVE)
 UNITS, AUTO_SCAN = "units", "auto_scan"     # where Back returns to
+TITLE_BG = "#e2e8f0"
+DESC_CHARS = {False: 80, True: 64}   # per line, English / Arabic (wider letters)
+
+
+def wrap_desc(text: str, tr) -> str:
+    """A table cell has no wrapping of its own: break a long description
+    into lines here (marked for Arabic by tr.ui)."""
+    return tr.ui(text, DESC_CHARS[bool(tr.rtl)])
 
 
 def status_color(result: str) -> str:
@@ -187,60 +198,55 @@ class UnitsPage(ttk.Frame):
 
     # ------------------------------------------------------------------ one unit
     def _build_unit(self):
+        """One control unit: its own menu (ECU information, Trouble codes,
+        Live data) takes the main menu's place (the window hides that one),
+        a title bar, and the section. The buttons are in the window's footer;
+        the header's path names the unit and the section."""
         app, tr = self.app, self.tr
         s = app.start
         u = self.unit_view = ttk.Frame(self)
-        head = tk.Frame(u, bg=TILE_BG, highlightthickness=1, highlightbackground=BORDER)
-        head.pack(fill="x", pady=(0, 6))
-        self.unit_band = tk.Frame(head, width=8, bg=ACCENT)
-        self.unit_band.pack(side=s, fill="y")
-        self.back_btn = ttk.Button(head, command=lambda: app.close_unit_page(),
-                                   style="Footer.TButton")
-        self.back_btn.pack(side=s, padx=10, pady=8)
-        texts = tk.Frame(head, bg=TILE_BG)
-        texts.pack(side=s, fill="x", expand=True, pady=6)
+        # kept for the path and the tests; the title bar shows the section
         self.unit_name = tk.StringVar()
         self.unit_status = tk.StringVar()
         self.unit_address = tk.StringVar()
-        # the name and its status on one line, the address below: the sections get the height
-        line = tk.Frame(texts, bg=TILE_BG)
-        line.pack(fill="x")
-        tk.Label(line, textvariable=self.unit_name, font=("Segoe UI Semibold", 16), bg=TILE_BG,
-                 fg=TEXT).pack(side=s)
-        self.status_label = tk.Label(line, textvariable=self.unit_status,
-                                     font=("Segoe UI", 11, "bold"), bg=TILE_BG)
-        self.status_label.pack(side=s, padx=14, pady=(4, 0))
-        tk.Label(texts, textvariable=self.unit_address, font=("Segoe UI", 9), bg=TILE_BG,
-                 fg=MUTED, anchor=app.anchor).pack(fill="x")
-
-        body = ttk.Frame(u)
-        body.pack(fill="both", expand=True)
         items = [(key, tr(f"unitpage.menu.{key}"), lambda k=key: app.show_unit_section(k), key)
                  for key in SECTIONS]
-        self.menu = SideMenu(body, tr, items, width=190, colors=LIGHT)
+        self.menu = SideMenu(u, tr, items, width=190)
         self.menu.pack(side=s, fill="y")
-        self.content = ttk.Frame(body)
-        self.content.pack(side=s, fill="both", expand=True,
-                          padx=(8, 0) if not tr.rtl else (0, 8))
+        right = ttk.Frame(u)
+        right.pack(side=s, fill="both", expand=True, padx=(8, 0) if not tr.rtl else (0, 8))
+        bar = tk.Frame(right, bg=TITLE_BG, highlightthickness=1, highlightbackground=BORDER)
+        bar.pack(fill="x")
+        self.section_title = tk.StringVar()
+        tk.Label(bar, textvariable=self.section_title, font=("Segoe UI Semibold", 13),
+                 bg=TITLE_BG, fg=TEXT).pack(pady=7)
+        self.content = ttk.Frame(right)
+        self.content.pack(fill="both", expand=True)
         self.frames = {key: ttk.Frame(self.content) for key in SECTIONS}
 
         # ECU information
         self.info_view = ScrollableFrame(self.frames[INFO], rtl=tr.rtl)
         self.info_view.pack(fill="both", expand=True)
 
-        # Fault codes: count and Clear on top, the web search, then the codes
+        # Trouble codes: one table, DTC | Status | Description
         f = self.frames[CODES]
-        top = ttk.Frame(f)
-        top.pack(fill="x")
+        style = ttk.Style()
+        style.configure("Codes.Treeview", font=("Segoe UI", 12), rowheight=54)
+        style.configure("Codes.Treeview.Heading", font=("Segoe UI", 11), padding=(6, 6))
         self.codes_count = tk.StringVar()
-        ttk.Label(top, textvariable=self.codes_count, font=FONT_BOLD).pack(side=s)
-        self.clear_btn = ttk.Button(top, text=tr.ui(tr("unitpage.clear")),
-                                    command=lambda: app.clear_unit_codes())
-        self.clear_btn.pack(side=app.end)
-        self.search = app._build_search_bar(f, "unit")
-        self.search["bar"].pack(fill="x", pady=(6, 0))
-        self.codes_view = CodesView(f, tr, on_select=lambda c: app._code_selected("unit", c))
-        self.codes_view.pack(fill="both", expand=True, pady=(6, 0))
+        self.codes_tree = app._make_tree(f, [
+            ("code", "unitpage.col_dtc", 150, "text", False),
+            ("status", "unitpage.col_status", 170, "text", False),
+            ("desc", "unitpage.col_desc", 420, "text", True)], style="Codes.Treeview")
+        self.codes_tree.tag_configure("odd", background="#f8fafc")
+        self.codes_tree.tag_configure("note", foreground=MUTED)
+        # the footer's Search Google / YouTube use the selected code
+        ttk.Checkbutton(f, text=tr.ui(tr("search.in_arabic")),
+                        variable=app.search_arabic).pack(side="bottom", anchor=app.anchor,
+                                                         pady=(4, 0))
+        self.codes_tree.pack(fill="both", expand=True)
+        self.codes_tree.bind("<<TreeviewSelect>>", lambda e: self._code_picked())
+        self.code_of: dict[str, str] = {}
 
         # Live data: the OBD2 live panel (built by the window), or a message
         f = self.frames[LIVE]
@@ -252,13 +258,15 @@ class UnitsPage(ttk.Frame):
         tk.Label(self.live_none, text=tr.ui(tr("unitpage.live_none_why"), 90), font=FONT,
                  fg=MUTED, justify="right" if tr.rtl else "left").pack(anchor=app.anchor)
 
+    def _code_picked(self):
+        sel = self.codes_tree.selection()
+        self.app._code_selected("unit", self.code_of.get(sel[0]) if sel else None)
+
     def open_unit(self, key: str, section: str, came_from: str):
         row = self.rows.get(key)
         if row is None:
             return False
         self.open_key, self.came_from = key, came_from
-        self.back_btn.configure(text=self.tr.ui(self.tr(
-            "unitpage.back_scan" if came_from == AUTO_SCAN else "unitpage.back_units")))
         self._fill_unit(row)
         self.grid_view.pack_forget()
         self.unit_view.pack(fill="both", expand=True)
@@ -278,6 +286,7 @@ class UnitsPage(ttk.Frame):
             else:
                 frame.pack_forget()
         self.menu.set_active(self.section)
+        self.section_title.set(self.tr.ui(self.tr(f"unitpage.menu.{self.section}")))
 
     def has_live(self, row: SystemRow | None = None) -> bool:
         """OBD2 live data is there for a unit that answers OBD2."""
@@ -288,18 +297,28 @@ class UnitsPage(ttk.Frame):
         app, tr = self.app, self.tr
         self.unit_name.set(tr.ui(row.name))
         self.unit_status.set(tr.ui(unit_status_text(row, tr)))
-        self.status_label.configure(fg=status_color(row.result))
-        self.unit_band.configure(bg=COLORS[row.result][0])
         address = tr("autoscan.unit_address", address=row.address)
         if row.note:
             address = f"{address}  ·  {row.note}"
         self.unit_address.set(tr.ui(address, 150))
         self._fill_info(row)
-        # fault codes
+        # trouble codes: every code with its type, or why there are none
+        tree = self.codes_tree
+        tree.delete(*tree.get_children())
+        self.code_of = {}
         if row.result in (SYS_OK, SYS_FAULTS):
-            self.codes_view.show_groups(unit_code_groups(row, tr))
+            codes = unit_list_codes(row, tr)
+            for i, (code, text, kind) in enumerate(codes):
+                iid = f"c{i}"
+                self.code_of[iid] = code
+                tree.insert("", "end", iid=iid, tags=("odd",) if i % 2 else (),
+                            values=app._row(code, kind, wrap_desc(text, tr)))
+            if not codes:
+                tree.insert("", "end", iid="none", tags=("note",),
+                            values=app._row("", "", tr("unitpage.no_codes")))
         else:
-            self.codes_view.show_message(tr("autoscan.unit_not_read"))
+            tree.insert("", "end", iid="none", tags=("note",),
+                        values=app._row("", "", tr("autoscan.unit_not_read")))
         self.codes_count.set(tr.ui(unit_status_text(row, tr)))
         app._code_selected("unit", None)
         # live data

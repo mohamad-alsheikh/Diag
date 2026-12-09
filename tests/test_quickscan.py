@@ -13,7 +13,7 @@ from cardiag.brand_index import find_brand
 from cardiag.diag import ERROR, MODULE_KINDS, NO_ANSWER, NOT_SCANNED, OK, load_brand
 from cardiag.i18n import Translator, load_strings
 from cardiag.obd import ObdClient
-from cardiag.presentation import KIND_ORDER, group_dtcs, module_dtcs, unit_code_groups
+from cardiag.presentation import KIND_ORDER, group_dtcs, module_dtcs, unit_list_codes
 from cardiag.sim import SimulatedCanBus
 
 
@@ -138,7 +138,7 @@ class QuickScanTests(ScanTestBase):
             for row in summary.rows:          # each row = its own list of codes
                 if row.count is None:
                     continue
-                shown = sum(len(m.codes) for g in unit_code_groups(row, tr) for m in g.modules)
+                shown = len(unit_list_codes(row, tr))
                 self.assertEqual(row.count, shown, row.name)
             # the OBD2 and module views still show the same codes, only once per unit
             obd_groups = group_dtcs(result.dtcs, tr, str)

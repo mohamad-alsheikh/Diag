@@ -13,7 +13,8 @@ except ImportError:
 from cardiag import quickscan as qs
 from cardiag.i18n import Translator
 from cardiag.presentation import (clear_explanation, live_pids_for, module_clear_body,
-                                  unit_clear_body, unit_info_sections, units_count_text)
+                                   unit_clear_body, unit_info_sections, unit_list_codes,
+                                   units_count_text)
 from cardiag.sim.vehicle import SIM_VIN
 from cardiag.topology import COLORS
 
@@ -155,7 +156,7 @@ class UnitsPageWindowTests(unittest.TestCase):
             self.assertEqual(app.open_unit, engine.key)
             self.assertEqual(page.grid_view.winfo_manager(), "")
             self.assertEqual(page.section, "codes")
-            self.assertEqual(page.back_btn.cget("text"), app.T("unitpage.back_units"))
+            base.check_unit_layout(self, app)
             self.assertEqual(page.menu.keys(), ["info", "codes", "live"])
             # ECU information: what was read during the scan
             page.menu.invoke("info")
@@ -171,10 +172,14 @@ class UnitsPageWindowTests(unittest.TestCase):
             # Fault codes: the merged codes, with the web search
             page.menu.invoke("codes")
             self.root.update()
-            shown = sum(len(m.codes) for g in base.page_groups(page) for m in g)
-            self.assertEqual(shown, engine.count)
-            app._code_selected("unit", engine.codes[0].code)
-            self.assertEqual(str(page.search["buttons"][0]["state"]), "normal")
+            self.assertEqual(base.table_codes(page),
+                             [c for c, _, _ in unit_list_codes(engine, app.tr)])
+            self.assertEqual(str(app.google_btn["state"]), "disabled")
+            page.codes_tree.selection_set("c0")
+            self.root.update()
+            self.assertEqual(app.unit_search["code"], base.table_codes(page)[0])
+            self.assertEqual(str(app.google_btn["state"]), "normal")
+            self.assertEqual(str(app.youtube_btn["state"]), "normal")
             # Live data: the engine answers OBD2
             page.menu.invoke("live")
             self.root.update()
@@ -183,8 +188,9 @@ class UnitsPageWindowTests(unittest.TestCase):
             self.assertEqual(app.menu.active, "live")
             pids = [int(i) for i in app.pid_tree.get_children()]
             self.assertEqual(pids, live_pids_for(app.obd.supported, 0x7E8))
-        # Back returns to the tiles
-        page.back_btn.invoke()
+        # Esc returns to the tiles, with the main menu
+        app.esc_btn.invoke()
+        self.assertEqual(app.menu.winfo_manager(), "pack")
         self.assertIsNone(app.open_unit)
         self.assertEqual(page.grid_view.winfo_manager(), "pack")
         self.assertEqual(app.menu.active, "units")
@@ -225,7 +231,7 @@ class UnitsPageWindowTests(unittest.TestCase):
         app.open_unit_page(abs_row.key, "codes")
         self.root.update()
         page = app.units_page
-        self.assertEqual(str(page.clear_btn["state"]), "normal")
+        self.assertEqual(str(app.unit_erase_btn["state"]), "normal")
         asked, shown = [], []
 
         def ask(parent, tr, title, body, buttons, **kw):
@@ -234,7 +240,7 @@ class UnitsPageWindowTests(unittest.TestCase):
         with patch.object(mod.dialogs, "ask", side_effect=ask), \
                 patch.object(mod.dialogs, "message",
                              side_effect=lambda p, tr, t, body, **kw: shown.append((t, body))):
-            page.clear_btn.invoke()
+            app.unit_erase_btn.invoke()
             self.wait(lambda: not app.clear_pending and shown)
         title, body = asked[0]
         self.assertEqual(title, app.tr("unitpage.clear_title", unit=abs_row.name))
@@ -277,7 +283,35 @@ class UnitsPageWindowTests(unittest.TestCase):
         # a unit that did not answer has nothing to clear
         silent = next(r for r in app.units_page.rows.values() if r.result == qs.SYS_NO_ANSWER)
         app.open_unit_page(silent.key, "codes")
-        self.assertEqual(str(app.units_page.clear_btn["state"]), "disabled")
+        self.assertEqual(str(app.unit_erase_btn["state"]), "disabled")
+
+    def test_read_codes_again(self):
+        """Read asks this unit again, read-only, and shows what it answers now."""
+        app = self.open()
+        abs_row = self.unit("abs")
+        app.open_unit_page(abs_row.key, "codes")
+        self.root.update()
+        self.assertEqual(str(app.unit_read_btn["state"]), "normal")
+        page = app.units_page
+        before = base.table_codes(page)
+        # module requests all pass services.check(): none may allow a clear,
+        # and nothing clears through OBD2 (Mode 04)
+        from cardiag.diag import services
+        from cardiag.obd.client import ObdClient
+        with patch.object(services, "check", wraps=services.check) as check,                 patch.object(ObdClient, "clear_dtcs", side_effect=AssertionError("clear")):
+            app.unit_read_btn.invoke()
+            self.assertEqual(str(app.unit_read_btn["state"]), "disabled")
+            self.wait(lambda: not app.unit_reading)
+        self.root.update()
+        self.assertTrue(check.call_args_list)
+        for call in check.call_args_list:
+            self.assertFalse(call.args[2] if len(call.args) > 2 else
+                             call.kwargs.get("allow_clear", False))
+            self.assertNotEqual(call.args[1][0], 0x14)
+        self.assertEqual(base.table_codes(page), before)
+        self.assertEqual(app.open_unit, abs_row.key)
+        self.assertEqual(app.status_var.get(), app.U(app.tr(
+            "unitpage.read_done", count=app.units_page.rows[abs_row.key].count)))
 
 
 if __name__ == "__main__":

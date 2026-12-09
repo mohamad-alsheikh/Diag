@@ -19,7 +19,8 @@ from cardiag.diag import BlockedServiceError, load_brand
 from cardiag.erase import apply_result, plan_quick_erase, run_quick_erase
 from cardiag.i18n import Translator
 from cardiag.obd import ObdClient
-from cardiag.presentation import quick_erase_body, quick_erase_result_body
+from cardiag.presentation import (path_text, quick_erase_body, quick_erase_result_body,
+                                   unit_list_codes)
 from cardiag.sim import SimulatedCanBus
 
 
@@ -233,11 +234,22 @@ class QuickEraseTests(unittest.TestCase):
         self.assertTrue(any(before is airbag for before, _, _ in res.modules))
 
 
-def page_groups(page):
-    """The module groups the open unit's code view was built from."""
-    from cardiag.presentation import unit_code_groups
-    row = page.rows[page.open_key]
-    return [g.modules for g in unit_code_groups(row, page.tr)]
+def table_codes(page):
+    """The codes in the open unit's Trouble codes table."""
+    tree = page.codes_tree
+    return [strip_marks(tree.item(i, "values")[0]) for i in tree.get_children()
+            if i != "none"]
+
+
+def check_unit_layout(test, app):
+    """An open unit: its own menu in the main menu's place, and its buttons
+    (Erase, Read, Google, YouTube) before Back in the footer."""
+    test.assertEqual(app.menu.winfo_manager(), "")
+    test.assertEqual(app.units_page.menu.winfo_manager(), "pack")
+    test.assertEqual(app.page_buttons.winfo_manager(), "")
+    test.assertEqual(app.unit_buttons.winfo_manager(), "pack")
+    test.assertEqual(app.unit_buttons.pack_slaves(),
+                     [app.unit_erase_btn, app.unit_read_btn, app.google_btn, app.youtube_btn])
 
 
 def label_texts(widget):
@@ -430,12 +442,16 @@ class AutoScanWindowTests(unittest.TestCase):
         self.assertEqual(units.unit_view.winfo_manager(), "pack")
         self.assertEqual(units.section, "codes")
         self.assertEqual(units.unit_name.get(), app.U(engine.name))
-        self.assertEqual(units.back_btn.cget("text"), app.T("unitpage.back_scan"))
-        shown = sum(len(m.codes) for g in page_groups(units) for m in g)
-        self.assertEqual(shown, engine.count)
-        self.assertEqual(app.page_buttons.winfo_manager(), "")
-        # Esc goes back to Auto scan first, not to step 2
+        check_unit_layout(self, app)
+        self.assertEqual(table_codes(units),
+                         [c for c, _, _ in unit_list_codes(engine, app.tr)])
+        self.assertEqual(units.section_title.get(), app.T("unitpage.menu.codes"))
+        self.assertIn(path_text([app.tr("menu.auto_scan"), engine.name,
+                                 app.tr("unitpage.menu.codes")]), strip_marks(app.path_var.get()))
+        # Esc goes back to Auto scan first, not to step 2; the main menu returns
         app.esc_btn.invoke()
+        self.assertEqual(app.menu.winfo_manager(), "pack")
+        self.assertEqual(app.unit_buttons.winfo_manager(), "")
         self.assertIsNone(app.open_unit)
         self.assertEqual(app.nb.select(), str(app.vehicle_tab))
         self.assertEqual(app.screen, "main")
@@ -453,7 +469,7 @@ class AutoScanWindowTests(unittest.TestCase):
         self.assertEqual(app.autoscan.topology.selected, abs_row.key)
         self.assertEqual(app.units_page.open_key, abs_row.key)
         self.assertEqual(app.units_page.section, "info")
-        self.assertEqual(app.units_page.back_btn.cget("text"), app.T("unitpage.back_scan"))
+        check_unit_layout(self, app)
 
     def test_quick_erase(self):
         app = self.open()
@@ -615,15 +631,17 @@ class AutoScanWindowTests(unittest.TestCase):
                         bar = app.footer_bar
                         for w in (app.footer_vin, app.footer_car):
                             self.assertGreaterEqual(w.winfo_width(), w.winfo_reqwidth(), where)
-                        buttons = [app.esc_btn] + (app.page_buttons.pack_slaves()
-                                                   if key == "auto_scan" else [])
+                        extra = {"auto_scan": app.page_buttons,
+                                 "units": None}.get(key, app.unit_buttons)
+                        buttons = [app.esc_btn] + (extra.pack_slaves() if extra else [])
                         for b in buttons:
                             self.assertGreaterEqual(b.winfo_width(), b.winfo_reqwidth(), where)
                             x = b.winfo_rootx() - bar.winfo_rootx()
                             self.assertGreaterEqual(x, 0, where)
                             self.assertLessEqual(x + b.winfo_width(), bar.winfo_width(), where)
-                        if key != "auto_scan":
+                        if key == "units":
                             self.assertFalse(app.footer_wrapped, where)     # only Back: one line
+                        if key != "auto_scan":
                             self.assertFits(app, key, where)
                         hint = app.autoscan.hint
                         if key == "auto_scan" and app.autoscan.hint_var.get():
@@ -645,8 +663,8 @@ class AutoScanWindowTests(unittest.TestCase):
         if key == "units":
             widgets = list(units.tiles.values())[:1]
         else:
-            widgets = [units.back_btn] + [row for row, *_ in units.menu.rows.values()]
-            widgets += {"info": [], "codes": [units.clear_btn, *units.search["buttons"]],
+            widgets = [row for row, *_ in units.menu.rows.values()]
+            widgets += {"info": [], "codes": [units.codes_tree],
                         "live": [app.live_start_btn, app.live_stop_btn, app.live_interval_box,
                                  *app.graph_combos]}[key]
         page_x = units.winfo_rootx()

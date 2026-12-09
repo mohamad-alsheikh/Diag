@@ -103,7 +103,7 @@ reprogram a module.
      `quick_erase()` calls it through `clear_codes()`, after one confirmation
      (`quick_erase_body`, with the airbag warning when the airbag module is
      included) and only with `confirmed=True`; it refuses otherwise.
-   - Unit clear: the Control units page's "Clear this unit's codes"
+   - Unit clear: an open unit's "Erase codes" footer button
      (`gui/app.py` `clear_unit_codes()`) builds Quick Erase's plan for that one
      unit and runs `run_quick_erase()` through `clear_codes()`, after one
      confirmation (`unit_clear_body`, with the airbag warning and, when OBD2

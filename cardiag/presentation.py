@@ -261,16 +261,6 @@ def battery_no_power(volts) -> bool:
 UNIT_KINDS = ("Stored", "Pending", "Permanent", "History")
 
 
-def unit_code_groups(row, tr: Translator) -> list[KindGroup]:
-    """The codes of one control unit (quickscan.SystemRow, OBD2 and module
-    codes already merged): stored and pending always, permanent and history
-    only when the unit has them. No module heading: it is one unit."""
-    present = {d.kind for d in row.codes}
-    kinds = [k for k in UNIT_KINDS if k in ("Stored", "Pending") or k in present]
-    return group_dtcs(row.codes, tr, lambda _: "", kinds=kinds,
-                      help_prefix="autoscan.group_help.", title_prefix="autoscan.group_title.")
-
-
 def unit_status_text(row, tr: Translator) -> str:
     """'Faults found - 4 codes' under the unit's name."""
     text = tr(f"summary.result.{row.result}")
@@ -290,8 +280,9 @@ def unit_list_status(row, tr: Translator) -> str:
 
 
 def unit_list_codes(row, tr: Translator) -> list[tuple[str, str, str]]:
-    """(code, description, type) for every code of one unit, under its line
-    in the Auto scan List: stored, pending, permanent, history, then by code.
+    """(code, description, type) for every code of one unit (OBD2 and module
+    codes already merged), under its line in the Auto scan List and in the
+    unit's Trouble codes table: stored, pending, permanent, history, then by code.
     A code read as two types is shown once per type."""
     seen, out = set(), []
     for kind in UNIT_KINDS:

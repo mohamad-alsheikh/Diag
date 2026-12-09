@@ -208,8 +208,8 @@ click **Connect**, then **Continue**.
     needs per-model data we have not checked yet.
   * Click a unit (a box in **Topology**, a line in **List**) to select it,
     then double-click it, press **Enter System**, or press the List's arrow. The
-    unit opens on its **Fault codes** (see **Control units** below).
-    **Back to Auto scan** (or **Esc**) returns. This does not scan again.
+    unit opens on its **Trouble codes** (see **Control units** below).
+    **Back (Esc)** returns to Auto scan. This does not scan again.
   * **Quick Erase** clears the codes in every system that has codes, in one
     go: the battery check, one confirmation that lists the systems (with the
     airbag warning when the airbag module is one of them), then the same
@@ -220,8 +220,7 @@ click **Connect**, then **Continue**.
 * **Language:** Arabic by default. Switch with the box at the top (العربية /
   English). The choice is saved in `%APPDATA%\CarDiag\settings.json` and used next
   time. All texts are in `cardiag/i18n/ar.json` and `en.json`.
-* **Fault codes** are grouped by type (stored, pending, permanent), then by
-  module. If a code has no description in the database, the window says so.
+* **Fault codes:** if a code has no description in the database, the window says so.
   About 9,500 generic codes have a description in English and in Arabic. The
   Arabic titles use one fixed word for each term (see `glossary_ar.json`). For a
   code with only English text, the Arabic window shows the English text with a
@@ -230,25 +229,34 @@ click **Connect**, then **Continue**.
   tiles on the first screen. It is the same list as Auto scan, so the engine is
   one tile. Each tile shows the unit's name, its status colour (the Topology
   colours) and the number of codes. The tiles fill the window width; in
-  Arabic they start on the right. Click a tile to open the unit:
-  * The header shows the name, the status and the address, with
-    **Back to control units** (or **Esc**).
-  * A small menu (on the left in English, on the right in Arabic) has three
-    parts. Opening them sends nothing to the car:
+  Arabic they start on the right. Click a tile to open the unit. A unit opened
+  from Auto scan opens the same way:
+  * The unit's own menu takes the place of the main menu (on the left in
+    English, on the right in Arabic). The header path shows where you are,
+    for example "Toyota > Camry 2018 > Auto scan > ABS / VSC > Trouble codes".
+  * The footer has **Erase codes**, **Read codes**, **Search Google**,
+    **Search YouTube** and **Back (Esc)**. Back returns to the tiles, or to
+    Auto scan if the unit was opened there, and the main menu comes back.
+  * The menu has three parts. Opening them sends nothing to the car:
     * **ECU information:** what the scan read: name, address, protocol
       (UDS, KWP on CAN, OBD2), the reply address and ECU name from OBD2
       (Mode 09), the module's identification, and whether its data is
       checked on a real car.
-    * **Fault codes:** the unit's codes (stored, pending, permanent,
-      history), each shown once. **Clear this unit's codes** uses the same
-      battery check and confirmation as the other clears, with the airbag
-      warning for the airbag module. For a unit with OBD2 codes the dialog
-      says that the OBD2 clear reaches all engine and emission units at once.
+    * **Trouble codes:** a table with each code, its status (stored, pending,
+      permanent, history) and its description. A code that is both stored
+      and permanent has a line for each.
+      * **Erase codes** clears this unit's codes. It uses the same battery
+        check and confirmation as the other clears, with the airbag warning
+        for the airbag module. For a unit with OBD2 codes the dialog says
+        that the OBD2 clear reaches all engine and emission units at once.
+      * **Read codes** asks this unit for its codes again and shows what it
+        says now (for example after a repair). It only reads: the same
+        requests as the scan, for this unit only. Nothing is cleared.
     * **Live data:** for a unit that answers OBD2 (the engine, and the
       transmission if it answers), the OBD2 live data of that unit. Other
       modules say "Live data for this unit is not available yet": we have no
       checked data for them.
-* **Search a code online:** on a unit's **Fault codes**, click a code, then
+* **Search a code online:** on a unit's **Trouble codes**, click a code, then
   **Search Google** or **Search YouTube**. Your web browser opens with
   the code and the car's make, model, year and engine size, for example
   `P0171 Toyota Camry 2018 2.5L`. The make and year come from the VIN (the
@@ -284,7 +292,7 @@ click **Connect**, then **Continue**.
   * "Active" means the module said the fault is present right now (UDS modules
     only). OBD2 codes have no such flag, so they show Stored / Pending / Permanent.
   * It asks whether to include the VIN, since reports may be shared.
-* **Clearing codes** (Quick Erase, or **Clear this unit's codes**) first checks
+* **Clearing codes** (Quick Erase, or a unit's **Erase codes**) first checks
   the battery (warns below 12.0 V or if unknown), then explains what will be
   erased (codes, freeze frame data, readiness monitors) and that permanent
   codes stay until the car confirms the repair.
