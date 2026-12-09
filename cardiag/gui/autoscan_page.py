@@ -24,6 +24,7 @@ from tkinter import font as tkfont
 from tkinter import ttk
 
 from ..quickscan import ScanSummary, SystemRow
+from ..settings import font_factor
 from .topology_view import TopologyView
 from .unit_list import UnitList
 from .widgets import MUTED
@@ -76,7 +77,7 @@ class AutoScanPage(ttk.Frame):
         body.pack(fill="both", expand=True, pady=(6, 0))
         self.topology_frame = ttk.Frame(body)
         self.topology = TopologyView(self.topology_frame, tr, on_select=self._picked,
-                                     on_open=self.open_unit)
+                                     on_open=self.open_unit, scale=font_factor(app.settings))
         # the legend first, at the bottom: on a short window the picture shrinks, not it
         self.topology.legend.pack(side="bottom", anchor=app.anchor, pady=(4, 0))
         self.topology.pack(fill="both", expand=True)

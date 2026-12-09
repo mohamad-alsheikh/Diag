@@ -23,9 +23,10 @@ FONT_BOLD = ("Segoe UI", 9, "bold")
 
 
 class TopologyView(ttk.Frame):
-    def __init__(self, parent, tr: Translator, on_select=None, on_open=None):
+    def __init__(self, parent, tr: Translator, on_select=None, on_open=None, scale=1.0):
         super().__init__(parent)
         self.tr = tr
+        self.scale = scale          # the text size from Settings
         self.on_select = on_select
         self.on_open = on_open
         self.summary = ScanSummary()
@@ -78,7 +79,7 @@ class TopologyView(ttk.Frame):
         c.delete("all")
         width = max(c.winfo_width(), 300)
         self.layout = lay = layout(self.summary, width, self.tr.rtl, self.titles,
-                                   self.tr("autoscan.root"))
+                                   self.tr("autoscan.root"), scale=self.scale)
         for link in lay.links:
             flat = [v for p in link.points for v in p]
             c.create_line(*flat, fill=LINE, width=2)

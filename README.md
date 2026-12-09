@@ -217,9 +217,23 @@ click **Connect**, then **Continue**.
     shows what is left. Systems whose codes could not be read are not touched.
   * If the car stops answering, the scan stops, the cable is released, and
     the systems not reached are shown as "not scanned".
-* **Language:** Arabic by default. Switch with the box at the top (العربية /
-  English). The choice is saved in `%APPDATA%\CarDiag\settings.json` and used next
-  time. All texts are in `cardiag/i18n/ar.json` and `en.json`.
+* **Settings** (the **⚙ Settings** button at the top, on every screen). A
+  small window opens over the page, so you keep your place. **Save** keeps
+  the choices in `%APPDATA%\CarDiag\settings.json` for next time; **Cancel**
+  changes nothing.
+  * **Language:** Arabic (the default) or English. All texts are in
+    `cardiag/i18n/ar.json` and `en.json`.
+  * **Text size:** small, normal or large. Tables and Topology boxes grow
+    with the text.
+  * **Units:** km or miles (and km/h or mph), °C or °F, kPa or psi. The car
+    always reports km, °C and kPa; CarDiag converts them for the screen
+    (the odometer, live data and its graph). The PDF report stays in km.
+  * **Search Google / YouTube in** English or Arabic.
+  * **Live data:** the seconds between reads (0.2 to 5).
+  * **Save reports in:** the folder the report's Save window starts in.
+  * Safety steps are not settings: the battery check and the confirmation
+    before a clear, and the question about the VIN in the PDF, always stay.
+  * Settings can't be changed while a clear or a report is running.
 * **Fault codes:** if a code has no description in the database, the window says so.
   About 9,500 generic codes have a description in English and in Arabic. The
   Arabic titles use one fixed word for each term (see `glossary_ar.json`). For a
@@ -263,8 +277,8 @@ click **Connect**, then **Continue**.
   WMI list in `index.json`); the model and engine size come from the NHTSA
   database, when it knows the car, or from what you entered on step 2. Otherwise the brand you picked gives the
   make. If the make is
-  unknown, the search uses the code and its English title. Tick
-  **Search in Arabic** to search in Arabic. The VIN itself is never sent.
+  unknown, the search uses the code and its English title. To search in
+  Arabic, pick it in **Settings**. The VIN itself is never sent.
 * **Live data** (the menu item opens the engine's page on Live data): pick
   values on the side list, click **Start**. The table shows value, unit, min
   and max. Choose one or two values under the table to draw them on the graph
@@ -386,7 +400,8 @@ diag/
 │  ├─ presentation.py         code grouping, value formatting (no window needed)
 │  ├─ report/                 session report: model.py (content), pdf.py (drawing),
 │  │                          details.py (plate, customer, odometer typed by hand)
-│  ├─ settings.py             remembered choices (language, report folder)
+│  ├─ settings.py             remembered choices (language, text size, units,
+│  │                          search language, live interval, report folder)
 │  ├─ websearch.py            search text and Google / YouTube link for a code
 │  ├─ sim/vehicle.py          pretend car for testing at the desk
 │  ├─ gui/                    the window: app.py, home.py (brand screen),
@@ -397,7 +412,8 @@ diag/
 │  │                          internet icons and the odometer), mil_icon.py (yellow check-engine
 │  │                          symbol), report_form.py (report details
 │  │                          window), vehicle_form.py (model and engine
-│  │                          window), widgets.py, dialogs.py
+│  │                          window), settings_dialog.py (Settings window),
+│  │                          widgets.py, dialogs.py
 │  ├─ probe.py                command-line test tool
 │  └─ applog.py               session log files
 ├─ tests/                     automatic tests (use the simulator)

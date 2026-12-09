@@ -109,6 +109,8 @@ reprogram a module.
      confirmation (`unit_clear_body`, with the airbag warning and, when OBD2
      codes are part of it, the note that Mode 04 reaches every emission unit).
    Any new clear path needs the same battery check, dialog and explanations.
+   None of these checks may become an option in Settings
+   (`gui/settings_dialog.py`), and neither may the PDF's VIN question.
 3. **`verified` means "confirmed on a real car with this program".** In
    `cardiag/data/brands/*.json` every module and data identifier needs `source`
    and `verified`. New entries are `"verified": false`. Only set `true` when the

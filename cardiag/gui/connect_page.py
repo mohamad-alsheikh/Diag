@@ -12,7 +12,6 @@ import tkinter as tk
 from tkinter import ttk
 
 from ..connect_flow import ERROR, INFO, OK, STEPS, WARN, StepView, step_view
-from ..i18n import LANGUAGES
 from ..obd import PROTOCOLS
 from ..presentation import ident_engine_text, ident_source_text
 from ..vehicle_ident import PENDING
@@ -47,17 +46,11 @@ class ConnectPage:
                                        style="Accent.TButton", command=app.continue_to_main)
         self.continue_btn.pack(side=e)
 
-        # ------------------------------------------------ header: steps, brand, language
+        # ------------------------------------------------ header: steps, brand, settings
         head = ttk.Frame(root, padding=(16, 8, 16, 2))
         head.pack(side="top", fill="x")
-        langs = list(LANGUAGES)
-        app.lang_combo = ttk.Combobox(head, state="readonly", width=9, font=FONT,
-                                      values=[LANGUAGES[k] for k in langs])
-        app.lang_combo.current(langs.index(app.tr.lang))
-        app.lang_combo.bind("<<ComboboxSelected>>", lambda ev: app.change_language(
-            langs[app.lang_combo.current()]))
-        app.lang_combo.pack(side=e, anchor="n")
-        ttk.Label(head, text=T("lang.label"), font=FONT).pack(side=e, anchor="n", padx=4)
+        app.settings_btn = app._settings_button(head)
+        app.settings_btn.pack(side=e, anchor="n")
         steps = ttk.Frame(head)
         steps.pack(side=s, anchor="n")
         order = list(enumerate(STEPS, 1))

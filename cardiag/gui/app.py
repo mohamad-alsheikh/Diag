@@ -32,11 +32,11 @@ from ..diag import NOT_SCANNED, BrandDataError, ModuleResult, load_brand, rescan
 from ..j2534 import PYTHON_BITS, J2534Error, list_devices
 from ..j2534 import constants as J2534
 from ..obd import PIDS, PROTOCOLS, ObdClient, ObdCommunicationError, ObdError
-from ..presentation import (battery_no_power, battery_text, car_info_text, clear_explanation,
+from ..presentation import (battery_no_power, convert_value, battery_text, car_info_text, clear_explanation,
                             format_value, gearbox_text, is_number, live_pids_for,
                             module_label, path_text, pid_name,
                             quick_erase_body, quick_erase_result_body, unit_clear_body,
-                            unit_name, vehicle_name)
+                            shown_unit, unit_name, vehicle_name)
 from ..quickscan import (BUSY_STATES, COMPLETE, CONNECTED, CONNECTING, DISCONNECTED, FAILED,
                          IDENTIFY, IDENTIFYING, MODULES, PARTIAL, SCANNING,
                          ScanSummary, SessionStatus, build_summary,
@@ -45,7 +45,7 @@ from ..quickscan import (BUSY_STATES, COMPLETE, CONNECTED, CONNECTING, DISCONNEC
 from ..report import ReportError, SessionSnapshot, build_report, default_filename, write_pdf
 from ..netcheck import InternetChecker, is_online
 from ..report.details import ReportDetails
-from ..settings import load_settings, save_settings
+from ..settings import UNIT_CHOICES, font_factor, load_settings, save_settings
 from ..sim import SimulatedCanBus
 from ..vehicle_ident import PENDING, identify_offline
 from ..vin import make_for_vin, year_from_vin
@@ -55,6 +55,7 @@ from .autoscan_page import AutoScanPage
 from .home import BG as HOME_BG
 from .home import BrandHome
 from .connect_page import ConnectPage
+from .settings_dialog import SettingsDialog
 from .side_menu import SideMenu
 from .status_icons import StatusIcons
 from .units_page import AUTO_SCAN, CODES, LIVE, UNITS, UnitsPage
@@ -129,6 +130,10 @@ class App:
         self.root = root
         self.settings = settings if settings is not None else load_settings()
         self.tr = Translator(self.settings.get("language"))
+        # Tk's own point-to-pixel factor (from the screen's DPI); the text
+        # size setting multiplies it, so every font in points follows
+        self.base_scaling = float(self.root.tk.call("tk", "scaling"))
+        self._apply_font_size()
         self.ui_queue: queue.Queue = queue.Queue()
         self.worker = Worker(self.ui_queue)
         self.worker.start()
@@ -145,6 +150,7 @@ class App:
         self.connecting = False
         self.report_busy = False
         self.unit_reading = False
+        self.settings_dialog = None
         self.close_timeout_id = None
         self.report_details = ReportDetails()   # typed before saving; kept for the session
         self.scan_time: datetime | None = None   # when the last Quick Scan ended
@@ -272,7 +278,7 @@ class App:
             if kind == "center":
                 anchor = "center"
             tree.heading(cid, text=self.T(key), anchor=anchor)
-            tree.column(cid, width=width, anchor=anchor, stretch=stretch)
+            tree.column(cid, width=self.px(width), anchor=anchor, stretch=stretch)
         tree["displaycolumns"] = list(reversed(ids)) if self.rtl else ids
         return tree
 
@@ -287,9 +293,9 @@ class App:
         style = ttk.Style()
         style.configure("TNotebook", tabposition="ne" if self.rtl else "nw")
         style.configure("TNotebook.Tab", font=("Segoe UI", 10), padding=(12, 4))
-        style.configure("Treeview", font=FONT, rowheight=24)
+        style.configure("Treeview", font=FONT, rowheight=self.px(24))
         style.configure("Treeview.Heading", font=FONT_BOLD)
-        style.configure("Live.Treeview", font=("Segoe UI", 11), rowheight=28)
+        style.configure("Live.Treeview", font=("Segoe UI", 11), rowheight=self.px(28))
         style.configure("Accent.TButton", font=FONT_BOLD)
 
         self.show_raw = tk.BooleanVar(value=self.show_raw_flag)
@@ -297,8 +303,6 @@ class App:
             self, "show_raw_flag", bool(self.show_raw.get())))
         self.status_var = tk.StringVar(value=self.U(self.status_text))
         self.batt_var = tk.StringVar()
-        self.search_arabic = tk.BooleanVar(value=self.settings.get("search_lang") == "ar")
-        self.search_arabic.trace_add("write", lambda *_: self._save_search_lang())
 
         if self.screen == "home":
             self._build_home()
@@ -362,15 +366,8 @@ class App:
         head = tk.Frame(page, bg=HOME_BG)
         head.pack(fill="x", padx=24, pady=(18, 4))
         s, e = self.start, self.end
-        langs = list(LANGUAGES)
-        self.lang_combo = ttk.Combobox(head, state="readonly", width=9, font=FONT,
-                                       values=[LANGUAGES[k] for k in langs])
-        self.lang_combo.current(langs.index(self.tr.lang))
-        self.lang_combo.bind("<<ComboboxSelected>>", lambda ev: self.change_language(
-            langs[self.lang_combo.current()]))
-        self.lang_combo.pack(side=e, anchor="n")
-        tk.Label(head, text=self.T("lang.label"), font=FONT, bg=HOME_BG).pack(
-            side=e, anchor="n", padx=4)
+        self.settings_btn = self._settings_button(head)
+        self.settings_btn.pack(side=e, anchor="n")
         titles = tk.Frame(head, bg=HOME_BG)
         titles.pack(side=s, fill="x", expand=True)
         tk.Label(titles, text=self.T("home.title"), font=("Segoe UI Semibold", 20),
@@ -776,20 +773,14 @@ class App:
         row2.pack(side="top", fill="x")
         s, e = self.start, self.end
 
-        self.status_icons = StatusIcons(row2, self.tr)
+        self.status_icons = StatusIcons(row2, self.tr, prefs=self.settings)
         self.status_icons.pack(side=s)
         # the path on the other side, before the language: make > car > page
         self.path_var = tk.StringVar()
         self._refresh_header()
         self._start_internet_check()
-        langs = list(LANGUAGES)
-        self.lang_combo = ttk.Combobox(row2, state="readonly", width=9, font=FONT,
-                                       values=[LANGUAGES[k] for k in langs])
-        self.lang_combo.current(langs.index(self.tr.lang))
-        self.lang_combo.bind("<<ComboboxSelected>>", lambda ev: self.change_language(
-            langs[self.lang_combo.current()]))
-        self.lang_combo.pack(side=e)
-        ttk.Label(row2, text=self.T("lang.label"), font=FONT).pack(side=e, padx=4)
+        self.settings_btn = self._settings_button(row2)
+        self.settings_btn.pack(side=e)
         self.path_label = ttk.Label(row2, textvariable=self.path_var, font=("Segoe UI", 11),
                                     foreground="#1d4ed8")
         self.path_label.pack(side=e, padx=(0, 18) if not self.rtl else (18, 0))
@@ -1054,7 +1045,7 @@ class App:
         # the make comes from the VIN, else from the brand picked on the first
         # screen (none for Generic OBD2)
         vehicle = vehicle_for_search(self.vehicle_vin(), self.choice, self.vehicle_ident())
-        lang = "ar" if self.search_arabic.get() else "en"
+        lang = self.settings.get("search_lang", "en")
         url = search_url(site, search_query(code, vehicle, lang), lang)
         log.info("Web search for %s on %s", code.split("-")[0], site)
         try:
@@ -1062,10 +1053,6 @@ class App:
         except Exception:
             log.exception("Could not open the web browser")
             self._set_status(self.tr("search.browser_failed"))
-
-    def _save_search_lang(self):
-        self.settings["search_lang"] = "ar" if self.search_arabic.get() else "en"
-        save_settings(self.settings)
 
     def _build_live_panel(self, f):
         """OBD2 live data of one unit (the open unit's page, Live data)."""
@@ -1223,21 +1210,88 @@ class App:
             self.status_icons.set_internet(online)
 
     def change_language(self, lang: str):
+        """Switch the language (the Settings window does this through
+        apply_settings)."""
         if lang == self.tr.lang or lang not in LANGUAGES or self.screen == "leaving":
             return
         if self.clear_pending or self.report_busy:
-            self.lang_combo.current(list(LANGUAGES).index(self.tr.lang))
+            return
+        self.apply_settings({"language": lang})
+        self._set_status(self.tr("status.language_changed"))
+
+    # ================================================================== settings
+    def _settings_button(self, parent):
+        return ttk.Button(parent, text=self.T("settings.open"), command=self.open_settings)
+
+    def px(self, pixels: int) -> int:
+        """A size in pixels that follows the text size (table row heights)."""
+        return round(pixels * font_factor(self.settings))
+
+    def _apply_font_size(self):
+        self.root.tk.call("tk", "scaling", self.base_scaling * font_factor(self.settings))
+
+    def _unit_text(self, pid: int) -> str:
+        return unit_name(shown_unit(PIDS[pid].unit, self.settings), self.tr)
+
+    def open_settings(self):
+        if self.clear_pending or self.report_busy:
+            self._set_status(self.tr("settings.busy"))
+            return
+        if self.settings_dialog is not None and self.settings_dialog.winfo_exists():
+            self.settings_dialog.lift()
+            return
+        values = dict(self.settings)
+        if self.screen == "main":
+            values["live_interval"] = self.live_interval_var.get()
+        self.settings_dialog = SettingsDialog(
+            self.root, self.tr, values, lambda v: self.apply_settings(v, later=True))
+
+    def apply_settings(self, values: dict, later: bool = False) -> str | None:
+        """Check, store and apply new settings. Returns an error text for the
+        Settings window, or None. With 'later', the window is rebuilt after
+        the Settings window has closed (it is one of the window's children)."""
+        if self.clear_pending or self.report_busy:
+            return self.tr("settings.busy")
+        if "live_interval" in values:
+            try:
+                parse_poll_interval(values["live_interval"], self.tr)
+            except ValueError as e:
+                return str(e)
+        old = dict(self.settings)
+        self.settings.update(values)
+        if self.screen == "main" and hasattr(self, "live_interval_var"):
+            if "live_interval" in values:
+                self.live_interval_var.set(values["live_interval"])
+            self.settings["live_interval"] = self.live_interval_var.get()
+        save_settings(self.settings)
+        rebuild = any(old.get(k) != self.settings.get(k) for k in ("language", "font_size"))
+        units = any(old.get(k) != self.settings.get(k) for k in UNIT_CHOICES)
+        if later:
+            self.root.after_idle(lambda: self._settings_changed(rebuild, units))
+        else:
+            self._settings_changed(rebuild, units)
+        return None
+
+    def _settings_changed(self, rebuild: bool, units: bool):
+        if self.screen == "leaving" or not (rebuild or units):
+            self._set_status(self.tr("settings.saved"))
             return
         was_live = self.live_running
         self.stop_live()
-        self.settings["language"] = lang
-        if self.screen == "main":
-            self.settings["live_interval"] = self.live_interval_var.get()
-        save_settings(self.settings)
-        self.tr = Translator(lang)
-        self._build_ui()
-        self._set_status(self.tr("status.language_changed"))
-        if was_live:
+        if units and self.screen == "main":
+            # values, minimum and maximum start again in the new units
+            self.live_values, self.live_stats, self.live_time = {}, {}, None
+            self._prepare_live_table(self.live_pids)
+            self.graph.clear_data()
+            self._refresh_graph_choices()
+        if rebuild:
+            self.tr = Translator(self.settings.get("language"))
+            self._apply_font_size()
+            self._build_ui()
+        elif self.screen != "home":
+            self.status_icons.refresh()
+        self._set_status(self.tr("settings.saved"))
+        if was_live and self.screen == "main":
             self.live_rate.set(self.T("live.rate_stopped"))
 
     # ================================================================== plumbing
@@ -1884,7 +1938,7 @@ class App:
         for i, pid in enumerate(pids):
             self.live_tree.insert("", "end", iid=str(pid), tags=("odd",) if i % 2 else (),
                                   values=self._row(pid_name(pid, self.tr), "...",
-                                                   unit_name(PIDS[pid].unit, self.tr), "", ""))
+                                                   self._unit_text(pid), "", ""))
 
     def _refresh_graph_choices(self):
         numeric = [p for p in self.live_pids if p in PIDS]
@@ -1906,7 +1960,7 @@ class App:
         if key is None:
             self.graph.set_series(idx, None)
             return
-        self.graph.set_series(idx, key, pid_name(key, self.tr), unit_name(PIDS[key].unit, self.tr))
+        self.graph.set_series(idx, key, pid_name(key, self.tr), self._unit_text(key))
 
     def start_live(self):
         if self.live_running or not self.obd:
@@ -1996,6 +2050,8 @@ class App:
         if self.live_stop.is_set():
             return
         self.live_rate.set(self.T("live.rate", rate=f"{rate:.1f}"))
+        vals = {pid: convert_value(v, PIDS[pid].unit, self.settings) if pid in PIDS else v
+                for pid, v in vals.items()}
         self.live_values.update(vals)
         self.live_time = datetime.now()
         for pid, v in vals.items():
@@ -2013,7 +2069,7 @@ class App:
             if pid in self.live_stats:
                 mn, mx = (format_value(x) for x in self.live_stats[pid])
             self.live_tree.item(str(pid), values=self._row(
-                pid_name(pid, self.tr), format_value(v), unit_name(PIDS[pid].unit, self.tr), mn, mx))
+                pid_name(pid, self.tr), format_value(v), self._unit_text(pid), mn, mx))
 
     # ================================================================== report
     def save_report(self):

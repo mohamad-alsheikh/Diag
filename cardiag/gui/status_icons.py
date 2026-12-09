@@ -90,11 +90,12 @@ class StatusIcons(tk.Frame):
     """Battery (with the voltage), VCI, internet and the odometer, in that
     order from the start side (mirrored in Arabic)."""
 
-    def __init__(self, parent, tr, bg=None):
+    def __init__(self, parent, tr, bg=None, prefs: dict | None = None):
         if bg is None:          # a ttk frame has no -background: use its style's
             bg = ttk.Style().lookup("TFrame", "background") or "#f0f0f0"
         super().__init__(parent, bg=bg)
         self.tr = tr
+        self.prefs = prefs if prefs is not None else {}     # the units (Settings)
         side = "right" if tr.rtl else "left"
         self.volts = None
         self.vci_name: str | None = None
@@ -150,7 +151,7 @@ class StatusIcons(tk.Frame):
         self.battery_value.configure(text=tr.ui(battery_text(self.volts, tr)), fg=color)
         draw_plug(self.vci, ON if self.vci_name else OFF, bool(self.vci_name))
         draw_globe(self.internet, ON if self.online else OFF, self.online)
-        self.odo.configure(text=tr.ui(odometer_text(self.odometer, tr)))
+        self.odo.configure(text=tr.ui(odometer_text(self.odometer, tr, self.prefs)))
         tips = header_tips(tr, self.volts, self.vci_name, self.online, self.protocol)
         for key, tip in self.tips.items():
             tip.text = tr.ui(tips["battery" if key == "battery_value" else key])

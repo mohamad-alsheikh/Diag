@@ -214,6 +214,31 @@ def unit_name(unit: str, tr: Translator) -> str:
     return unit if text == key else text
 
 
+# what the car reports -> (setting, the choice that converts, new unit, convert)
+CONVERSIONS = {
+    "km": ("distance", "mi", "mi", lambda v: v * 0.621371),
+    "km/h": ("distance", "mi", "mph", lambda v: v * 0.621371),
+    "°C": ("temperature", "F", "°F", lambda v: v * 9 / 5 + 32),
+    "kPa": ("pressure", "psi", "psi", lambda v: v * 0.145038),
+}
+
+
+def shown_unit(unit: str, prefs: dict) -> str:
+    """The unit the window shows for a value the car reports in 'unit'."""
+    conv = CONVERSIONS.get(unit)
+    return conv[2] if conv and prefs.get(conv[0]) == conv[1] else unit
+
+
+def convert_value(value, unit: str, prefs: dict):
+    """A value from the car in the unit the technician picked in Settings
+    (km -> miles, °C -> °F, kPa -> psi). Other values are left as they are."""
+    conv = CONVERSIONS.get(unit)
+    if conv is None or prefs.get(conv[0]) != conv[1] or isinstance(value, bool) \
+            or not isinstance(value, (int, float)):
+        return value
+    return conv[3](value)
+
+
 def format_value(value) -> str:
     """Numbers with sensible decimals; anything else as text."""
     if isinstance(value, bool):
@@ -382,14 +407,16 @@ def battery_level(volts) -> str:
     return BATTERY_LOW if volts <= 12.0 else BATTERY_OK
 
 
-def odometer_text(km, tr: Translator) -> str:
-    """The header's 'ODO: 123,456 km'; '--' when the car did not report it
-    (PID A6 is missing on many cars)."""
+def odometer_text(km, tr: Translator, prefs: dict | None = None) -> str:
+    """The header's 'ODO: 123,456 km' (or miles, from Settings); '--' when
+    the car did not report it (PID A6 is missing on many cars)."""
     if km is None:
         value = "--"
     else:
         from .report.details import format_km
-        value = f"{format_km(km)} {tr('unit.km')}"
+        prefs = prefs or {}
+        value = (f"{format_km(convert_value(km, 'km', prefs))} "
+                 f"{unit_name(shown_unit('km', prefs), tr)}")
     return tr("bar.odo", value=value)
 
 

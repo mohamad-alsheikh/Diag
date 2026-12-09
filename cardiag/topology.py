@@ -117,19 +117,23 @@ def nodes_from(summary: ScanSummary) -> list[Node]:
 
 def layout(summary: ScanSummary, width: int, rtl: bool = False,
            titles: dict[str, str] | None = None, root_label: str = "OBD",
-           group_by: Callable[[Node], str | None] | None = None) -> Layout:
+           group_by: Callable[[Node], str | None] | None = None,
+           scale: float = 1.0) -> Layout:
     """Place the boxes for a canvas 'width' pixels wide.
 
     titles: group key -> title shown above that group (e.g. the section names).
     group_by: which group a node belongs to; by default all control units are
-    one group (one list: OBD2 and module scan are not shown apart)."""
+    one group (one list: OBD2 and module scan are not shown apart).
+    scale: the text size from Settings; the boxes grow with the text."""
+    box_w, box_h = round(BOX_W * scale), round(BOX_H * scale)
+    root_w, root_h = round(ROOT_W * scale), round(ROOT_H * scale)
     by_bus = group_by is not None
     group_by = group_by or (lambda n: None)
     titles = titles or {}
-    width = max(width, BOX_W + 2 * MARGIN)
-    cols = max(1, (width - 2 * MARGIN + GAP_X) // (BOX_W + GAP_X))
+    width = max(width, box_w + 2 * MARGIN)
+    cols = max(1, (width - 2 * MARGIN + GAP_X) // (box_w + GAP_X))
     root = Node("root", root_label, [root_label], "root", None, "root",
-                x=(width - ROOT_W) // 2, y=MARGIN, w=ROOT_W, h=ROOT_H)
+                x=(width - root_w) // 2, y=MARGIN, w=root_w, h=root_h)
     out = Layout(root=root, width=width)
 
     def mirror(x: int, w: int) -> int:
@@ -155,12 +159,13 @@ def layout(summary: ScanSummary, width: int, rtl: bool = False,
         bus = key if by_bus else None
         for start in range(0, len(members), cols):
             row = members[start:start + cols]
-            used = len(row) * BOX_W + (len(row) - 1) * GAP_X
+            used = len(row) * box_w + (len(row) - 1) * GAP_X
             x0 = MARGIN + max(0, (width - 2 * MARGIN - used) // 2)
             rail = y + 6
             for i, n in enumerate(row):
-                n.x = mirror(x0 + i * (BOX_W + GAP_X), BOX_W)
+                n.x = mirror(x0 + i * (box_w + GAP_X), box_w)
                 n.y = y + GAP_Y
+                n.w, n.h = box_w, box_h
                 n.bus = bus
                 cx = n.x + n.w // 2
                 out.links.append(Link([(cx, rail), (cx, n.y)], bus))
@@ -168,7 +173,7 @@ def layout(summary: ScanSummary, width: int, rtl: bool = False,
             xs = [n.x + n.w // 2 for n in row] + [trunk_x]
             out.links.append(Link([(min(xs), rail), (max(xs), rail)], bus))
             last_rail = rail
-            y = row[0].y + BOX_H + GAP_Y // 2
+            y = row[0].y + box_h + GAP_Y // 2
         y += GAP_Y // 2
     if last_rail is not None:
         out.links.insert(0, Link([(root_x, root.y + root.h), (root_x, turn_y),

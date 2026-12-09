@@ -231,7 +231,7 @@ class UnitsPage(ttk.Frame):
         # Trouble codes: one table, DTC | Status | Description
         f = self.frames[CODES]
         style = ttk.Style()
-        style.configure("Codes.Treeview", font=("Segoe UI", 12), rowheight=54)
+        style.configure("Codes.Treeview", font=("Segoe UI", 12), rowheight=app.px(54))
         style.configure("Codes.Treeview.Heading", font=("Segoe UI", 11), padding=(6, 6))
         self.codes_count = tk.StringVar()
         self.codes_tree = app._make_tree(f, [
@@ -240,10 +240,6 @@ class UnitsPage(ttk.Frame):
             ("desc", "unitpage.col_desc", 420, "text", True)], style="Codes.Treeview")
         self.codes_tree.tag_configure("odd", background="#f8fafc")
         self.codes_tree.tag_configure("note", foreground=MUTED)
-        # the footer's Search Google / YouTube use the selected code
-        ttk.Checkbutton(f, text=tr.ui(tr("search.in_arabic")),
-                        variable=app.search_arabic).pack(side="bottom", anchor=app.anchor,
-                                                         pady=(4, 0))
         self.codes_tree.pack(fill="both", expand=True)
         self.codes_tree.bind("<<TreeviewSelect>>", lambda e: self._code_picked())
         self.code_of: dict[str, str] = {}
