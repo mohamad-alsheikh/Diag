@@ -66,9 +66,15 @@ class ModuleDef:
     source: str
     verified: bool
     notes: str = ""
+    # the long name with the short one in brackets, e.g. "Engine Control
+    # Module (ECM)", for the Auto scan list; optional ("full" in the file)
+    full_names: dict[str, str] = field(default_factory=dict, hash=False, compare=False)
 
     def name(self, lang: str) -> str:
         return self.names.get(lang) or self.names["en"]
+
+    def full_name(self, lang: str) -> str:
+        return self.full_names.get(lang) or self.full_names.get("en") or self.name(lang)
 
     @property
     def uid(self) -> int:
@@ -150,7 +156,8 @@ def _module(obj: dict, path: str) -> ModuleDef:
         response_id=_hex(obj.get("response_id"), "response_id", p),
         tx_ext=None if tx_ext is None else _hex(tx_ext, "ext_address", p),
         rx_ext=None if rx_ext is None else _hex(rx_ext, "reply_ext_address", p),
-        protocol=protocol, source=source, verified=verified, notes=obj.get("notes", ""))
+        protocol=protocol, source=source, verified=verified, notes=obj.get("notes", ""),
+        full_names=_names({"name": obj["full"]}, p + " full") if "full" in obj else {})
 
 
 def _data_id(obj: dict, path: str, module_keys: set[str]) -> DataIdDef:

@@ -13,7 +13,7 @@ from cardiag.brand_index import find_brand
 from cardiag.diag import ERROR, MODULE_KINDS, NO_ANSWER, NOT_SCANNED, OK, load_brand
 from cardiag.i18n import Translator, load_strings
 from cardiag.obd import ObdClient
-from cardiag.presentation import KIND_ORDER, group_dtcs, module_dtcs, unit_code_groups
+from cardiag.presentation import KIND_ORDER, group_dtcs, module_dtcs, unit_list_codes
 from cardiag.sim import SimulatedCanBus
 
 
@@ -105,6 +105,8 @@ class QuickScanTests(ScanTestBase):
         # engine: P0301 + P0171 stored, P0420 pending, P0301 permanent
         self.assertEqual((rows[0x7E8].result, rows[0x7E8].count), (qs.SYS_FAULTS, 4))
         self.assertEqual((rows[0x7E9].result, rows[0x7E9].count), (qs.SYS_FAULTS, 1))
+        # the engine's warning light is on: only the engine row carries it
+        self.assertEqual([r.target for r in summary.rows if r.mil_on], [0x7E8])
 
     def test_toyota_scan_success(self):
         steps = []
@@ -136,7 +138,7 @@ class QuickScanTests(ScanTestBase):
             for row in summary.rows:          # each row = its own list of codes
                 if row.count is None:
                     continue
-                shown = sum(len(m.codes) for g in unit_code_groups(row, tr) for m in g.modules)
+                shown = len(unit_list_codes(row, tr))
                 self.assertEqual(row.count, shown, row.name)
             # the OBD2 and module views still show the same codes, only once per unit
             obd_groups = group_dtcs(result.dtcs, tr, str)
@@ -272,6 +274,8 @@ class QuickScanWindowTests(unittest.TestCase):
         self.assertEqual(app.session.state, qs.DISCONNECTED)
         app.connect()                                   # the simulator is the only interface
         self.wait(lambda: app.session.state == qs.CONNECTED)
+        app.read_vin()                                 # Connect does not read it
+        self.wait(lambda: not app.vin_reading)
         with patch.object(app, "quick_scan"):
             app.continue_to_main()
         self.assertEqual(app.screen, "main")
@@ -284,8 +288,7 @@ class QuickScanWindowTests(unittest.TestCase):
         self.wait(lambda: not self.app.quick_running and not self.app.session.busy)
 
     def rows(self):
-        t = self.app.systems_tree
-        return [i for i in t.get_children() if ":" in i and not i.startswith(("section", "empty"))]
+        return list(self.app.autoscan.list.order)
 
     def test_generic_mode_quick_scan(self):
         from cardiag.gui import app as app_mod
@@ -298,7 +301,7 @@ class QuickScanWindowTests(unittest.TestCase):
         self.assertEqual(self.rows(), ["obd:7E8", "obd:7E9"])
         self.assertIsNone(app.module_results)
         # a click selects a system; Enter System opens its codes, without a new scan
-        app.systems_tree.selection_set("obd:7E8")
+        app.autoscan.list._click("obd:7E8")
         self.root.update()
         self.assertEqual(app.nb.select(), str(app.vehicle_tab))
         self.assertEqual(app.selected_system, "obd:7E8")
@@ -321,7 +324,7 @@ class QuickScanWindowTests(unittest.TestCase):
         abs_uid = next(m.uid for m in app.brand.modules if m.role == "abs")
         with patch("cardiag.quickscan.run_module_scan",
                    side_effect=AssertionError("no rescan on click")):
-            app.systems_tree.selection_set(f"modules:{abs_uid:X}")
+            app.autoscan.list._click(f"modules:{abs_uid:X}")
             self.root.update()
             app.enter_system()
         self.assertEqual(app.open_unit, f"modules:{abs_uid:X}")
@@ -382,3 +385,59 @@ class QuickScanWindowTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WarningLightTests(unittest.TestCase):
+    """The check-engine light goes on the unit that reported it, and only
+    when it is on (quickscan.build_summary)."""
+
+    def rows(self, info):
+        tr = Translator("en")
+        summary = qs.build_summary(info, [], None, None, None, tr)
+        return {r.target: r.mil_on for r in summary.rows}
+
+    def test_light_on_marks_the_engine_unit(self):
+        from cardiag.obd.pids import MonitorStatus
+        ecus = [(0x7E8, None, "engine", 10), (0x7E9, None, "transmission", 4)]
+        self.assertEqual(self.rows({"ecus": ecus, "mil": MonitorStatus(True, 2),
+                                    "mil_ecu": 0x7E8}), {0x7E8: True, 0x7E9: False})
+        # without the address, the unit with the engine role
+        self.assertEqual(self.rows({"ecus": ecus, "mil": MonitorStatus(True, 1)}),
+                         {0x7E8: True, 0x7E9: False})
+
+    def test_light_off_or_unknown_marks_nothing(self):
+        from cardiag.obd.pids import MonitorStatus
+        ecus = [(0x7E8, None, "engine", 10)]
+        self.assertEqual(self.rows({"ecus": ecus, "mil": MonitorStatus(False, 1),
+                                    "mil_ecu": 0x7E8}), {0x7E8: False})
+        self.assertEqual(self.rows({"ecus": ecus, "mil": None}), {0x7E8: False})
+        self.assertEqual(self.rows({"ecus": ecus}), {0x7E8: False})
+
+    def test_no_symbol_before_the_codes_are_read(self):
+        from cardiag.obd.pids import MonitorStatus
+        info = {"ecus": [(0x7E8, None, "engine", 10)], "mil": MonitorStatus(True, 2),
+                "mil_ecu": 0x7E8}
+        summary = qs.build_summary(info, None, None, None, None, Translator("en"))
+        self.assertFalse(any(r.mil_on for r in summary.rows))
+
+
+class FullNameTests(unittest.TestCase):
+    """The Auto scan List shows each unit's long name with its short name."""
+
+    def test_brand_modules_have_full_names_in_both_languages(self):
+        brand = load_brand("toyota")
+        for m in brand.modules:
+            for lang in ("en", "ar"):
+                full = m.full_name(lang)
+                self.assertTrue(full.endswith(")"), (m.key, lang, full))
+                self.assertNotEqual(full, m.name(lang), (m.key, lang))
+
+    def test_obd2_units_without_brand_data(self):
+        info = {"ecus": [(0x7E8, None, "engine", 10), (0x7E9, None, "transmission", 4),
+                         (0x7EA, None, None, 1)]}
+        for lang in ("en", "ar"):
+            tr = Translator(lang)
+            rows = {r.target: r for r in qs.build_summary(info, [], None, None, None, tr).rows}
+            self.assertEqual(rows[0x7E8].full_name, tr("ecu.engine_full"))
+            self.assertEqual(rows[0x7E9].full_name, tr("ecu.transmission_full"))
+            self.assertEqual(rows[0x7EA].full_name, rows[0x7EA].name)   # no long name known

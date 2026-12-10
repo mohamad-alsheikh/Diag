@@ -1,4 +1,4 @@
-"""Window pieces: scrollable area, grouped fault-code view, live-data graph.
+"""Window pieces: scrollable area, fault-code type colours, live-data graph.
 
 They only draw. Grouping, wording and scaling come from cardiag/presentation.py.
 """
@@ -11,15 +11,11 @@ from tkinter import font as tkfont
 from tkinter import ttk
 
 from ..i18n import Translator
-from ..obd import dtc as dtc_mod
-from ..presentation import KindGroup, SeriesBuffer, format_value, nice_ticks
+from ..presentation import SeriesBuffer, format_value, nice_ticks
 
 KIND_COLORS = {"Stored": "#c62828", "Pending": "#ef6c00", "Permanent": "#6a1b9a",
                "History": "#455a64"}
-KIND_BG = {"Stored": "#fdecea", "Pending": "#fff3e0", "Permanent": "#f3e5f5",
-           "History": "#eceff1"}
 MUTED = "#6b6b6b"
-SELECTED_BG = "#dbeafe"
 
 
 class ScrollableFrame(ttk.Frame):
@@ -48,102 +44,6 @@ class ScrollableFrame(ttk.Frame):
         for child in self.inner.winfo_children():
             child.destroy()
         self.canvas.yview_moveto(0)
-
-
-class CodesView(ScrollableFrame):
-    """Fault codes grouped by type (stored / pending / permanent), then module."""
-
-    DESC_WIDTH = 92     # characters per line before wrapping a description
-
-    def __init__(self, parent, tr: Translator, on_select=None, **kw):
-        super().__init__(parent, rtl=tr.rtl, **kw)
-        self.on_select = on_select      # called with the clicked code, or None
-        self.selected: tuple[str, tk.Frame] | None = None
-        self.tr = tr
-        self.rtl = tr.rtl
-        self.start = "right" if self.rtl else "left"
-        self.anchor = "e" if self.rtl else "w"
-
-    def _label(self, parent, text, width=None, **kw):
-        kw.setdefault("background", parent.cget("background"))
-        kw.setdefault("justify", "right" if self.rtl else "left")
-        return tk.Label(parent, text=self.tr.ui(text, width), anchor=self.anchor, **kw)
-
-    def clear(self):
-        super().clear()
-        self.select(None, None)
-
-    def select(self, code: str | None, line: tk.Frame | None):
-        """Mark one code row as selected (a click on it), or none."""
-        if self.selected and self.selected[1].winfo_exists():
-            self._paint(self.selected[1], "#ffffff")
-        self.selected = (code, line) if code and line else None
-        if self.selected:
-            self._paint(line, SELECTED_BG)
-        if self.on_select:
-            self.on_select(code if self.selected else None)
-
-    @staticmethod
-    def _paint(line: tk.Frame, color: str):
-        line.configure(background=color)
-        for child in line.winfo_children():
-            child.configure(background=color)
-
-    def show_message(self, text: str, intro: list[tuple[str, str]] | None = None):
-        self.show_groups([], intro)
-        self._label(self.inner, text, width=110, font=("Segoe UI", 11), foreground=MUTED).pack(
-            anchor=self.anchor, padx=16, pady=16)
-
-    def show_groups(self, groups: list[KindGroup], intro: list[tuple[str, str]] | None = None):
-        """'intro': optional (style, text) lines shown above the groups;
-        style is 'title', 'text' or 'muted'."""
-        self.clear()
-        fonts = {"title": ("Segoe UI", 12, "bold"), "text": ("Segoe UI", 10),
-                 "muted": ("Segoe UI", 9)}
-        for style, text in intro or []:
-            self._label(self.inner, text, width=110, font=fonts.get(style, fonts["text"]),
-                        foreground=MUTED if style == "muted" else "#000000").pack(
-                anchor=self.anchor, padx=12, pady=(8 if style == "title" else 1, 0))
-        # module codes can carry a failure type (C0200-1C): widen the code column
-        code_width = max([7] + [len(r.code) + 1 for g in groups for m in g.modules for r in m.codes])
-        for g in groups:
-            color = KIND_COLORS.get(g.kind, "#000000")
-            box = tk.Frame(self.inner, background="#ffffff")
-            box.pack(fill="x", padx=10, pady=(10, 2))
-            head = tk.Frame(box, background=KIND_BG.get(g.kind, "#f0f0f0"))
-            head.pack(fill="x")
-            tk.Frame(head, background=color, width=5).pack(side=self.start, fill="y")
-            texts = tk.Frame(head, background=head.cget("background"))
-            texts.pack(side=self.start, fill="x", expand=True, padx=8, pady=4)
-            self._label(texts, g.title, font=("Segoe UI", 12, "bold"), foreground=color).pack(
-                anchor=self.anchor)
-            self._label(texts, g.help, width=110, font=("Segoe UI", 9), foreground=MUTED).pack(
-                anchor=self.anchor)
-            if not g.modules:
-                self._label(box, self.tr("codes.group_empty"), font=("Segoe UI", 10),
-                            foreground=MUTED).pack(anchor=self.anchor, padx=20, pady=4)
-                continue
-            for m in g.modules:
-                if m.label:            # one control unit's codes need no module heading
-                    self._label(box, m.label, font=("Segoe UI", 10, "bold"),
-                                foreground="#333333").pack(anchor=self.anchor, padx=14,
-                                                           pady=(6, 2))
-                for row in m.codes:
-                    line = tk.Frame(box, background="#ffffff")
-                    line.pack(fill="x", padx=(28, 8) if not self.rtl else (8, 28), pady=1)
-                    tk.Label(line, text=row.code, font=("Consolas", 11, "bold"), foreground=color,
-                             background="#ffffff", width=code_width, anchor=self.anchor).pack(
-                        side=self.start, anchor="n")
-                    known = row.status == dtc_mod.KNOWN
-                    self._label(line, row.description, width=self.DESC_WIDTH,
-                                font=("Segoe UI", 10, "" if known else "italic"),
-                                foreground="#000000" if known else MUTED).pack(
-                        side=self.start, anchor="n", padx=6)
-                    if self.on_select:
-                        for w in (line, *line.winfo_children()):
-                            w.configure(cursor="hand2")
-                            w.bind("<Button-1>", lambda e, c=row.code, ln=line: self.select(c, ln))
-        tk.Frame(self.inner, background="#ffffff", height=12).pack()
 
 
 class LiveGraph(tk.Canvas):

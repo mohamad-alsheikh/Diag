@@ -1,5 +1,5 @@
-"""The menu on the side of step 3: Auto scan, Control units, Live data,
-Report (and the session log, kept apart at the bottom).
+"""The menu on the side of step 3: Auto scan, Control units and Live data
+(and the session log, kept apart at the bottom). Report is a footer button.
 
 CarDiag only reads, so there is no service, coding or programming entry. In
 Arabic the menu is on the right. The small icons are drawn with lines, so

@@ -93,6 +93,15 @@ def scan_modules(bus: CanBus, brand: Brand, cancel_event: Event | None = None,
     return results
 
 
+def rescan_module(bus: CanBus, brand: Brand, module: ModuleDef) -> ModuleResult:
+    """Read one module again (the unit page's Read button): the same
+    read-only requests as the scan, for this module only."""
+    check_bus(bus, brand)
+    mask = 0x1FFFFFFF if brand.extended_ids else 0x7FF
+    bus.add_rx_filters([RxFilter(module.response_id, mask)])
+    return scan_module(bus, module, brand.data_ids)
+
+
 def clear_module(bus: CanBus, result: ModuleResult, confirmed: bool) -> str:
     """Clear one module's codes (after the user's confirmation and battery check)."""
     client = DiagClient(bus, result.module)

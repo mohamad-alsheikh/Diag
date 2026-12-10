@@ -178,7 +178,9 @@ class SimulatedCanBus(CanBus):
         self._rx: deque[CanFrame] = deque()
         t = self._t
         engine_pids = {
-            0x01: lambda: bytes([0x80 | len(self.engine.stored), 0x07, 0xE5, 0x00]),
+            # the light is on while confirmed codes are stored; Mode 04 turns it off
+            0x01: lambda: bytes([(0x80 if self.engine.stored else 0) | len(self.engine.stored),
+                                 0x07, 0xE5, 0x00]),
             0x03: lambda: b"\x02\x00",
             0x04: lambda: bytes([int(55 + 20 * math.sin(t() / 3))]),
             0x05: lambda: bytes([40 + min(92, int(60 + t()))]),   # warms up to 92 °C

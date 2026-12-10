@@ -103,22 +103,32 @@ reprogram a module.
      `quick_erase()` calls it through `clear_codes()`, after one confirmation
      (`quick_erase_body`, with the airbag warning when the airbag module is
      included) and only with `confirmed=True`; it refuses otherwise.
-   - Unit clear: the Control units page's "Clear this unit's codes"
+   - Unit clear: an open unit's "Erase codes" footer button
      (`gui/app.py` `clear_unit_codes()`) builds Quick Erase's plan for that one
      unit and runs `run_quick_erase()` through `clear_codes()`, after one
      confirmation (`unit_clear_body`, with the airbag warning and, when OBD2
      codes are part of it, the note that Mode 04 reaches every emission unit).
    Any new clear path needs the same battery check, dialog and explanations.
+   None of these checks may become an option in Settings
+   (`gui/settings_dialog.py`), and neither may the PDF's VIN question.
 3. **`verified` means "confirmed on a real car with this program".** In
    `cardiag/data/brands/*.json` every module and data identifier needs `source`
    and `verified`. New entries are `"verified": false`. Only set `true` when the
    user says they confirmed it on a car, and give the `source`. A test asserts
-   that no Toyota entry is verified.
+   that no Toyota entry is verified. The same holds for every engine line in
+   `cardiag/data/vehicles/gulf.json` (the Gulf model and engine list, a draft
+   with `"source": "draft"`); `tests/test_gulf_list.py` checks it.
 4. **Privacy.** `logs/` holds raw traffic, VINs and customer car data: never
    commit it, and don't paste VINs into commits, PRs or issues. The PDF asks
-   before including the VIN; keep that.
+   before including the VIN; keep that. The VIN is decoded on this computer
+   (`cardiag/vpic`) and never leaves it. The planned online NHTSA lookup may
+   send the VIN to NHTSA only, and only when the user turns that setting on.
+   No other service ever gets the VIN, and web searches never contain it.
 5. **No licensed files.** Never commit vendor DLLs, drivers, firmware or OEM data
    files (ODX/PDX/CBF/…). `.gitignore` already blocks them; don't weaken it.
+   NHTSA's vPIC data is public domain but too big for git (GitHub refuses files
+   over 100 MB): the converted `vpic.sqlite` lives in `%APPDATA%\CarDiag`, and
+   `.gitignore` blocks `*.sqlite` and the `vPICList*` downloads.
 
 ## Architecture in one breath
 
@@ -137,6 +147,20 @@ Paths in this section are relative to `cardiag/`.
 - Cables are found from the Windows registry (`j2534/registry.py`), never
   hard-coded.
 - CAN FD is not implemented: `Addressing.frame_len` is where it will plug in.
+- VIN decoding (model, engine) is offline: `vpic/convert.py` turns NHTSA's
+  PostgreSQL dump into `vpic.sqlite`, and `vpic/decoder.py` is a step-by-step
+  port of NHTSA's `spvindecode` (places where we follow what the SQL means
+  rather than a bug in it are marked `PG:`). `vehicle_ident.py` turns the result
+  into what the app shows, with its source. Keep the decoder in step with
+  NHTSA's code; `tests/test_vpic.py` compares it with recorded NHTSA answers
+  when the real file is installed, and with a made-up dump otherwise.
+- When NHTSA does not know the car, the technician picks or types the model and
+  engine on step 2 (`gui/vehicle_form.py`; lists from `vehicle_lists.py`,
+  which merges our Gulf list `data/vehicles/gulf.json` with NHTSA's
+  `vpic/catalog.py`; checks in `vehicle_ident.tech_ident`). The Gulf list
+  covers all common brands, not one brand. That entry has `source="tech"`, is
+  shown as "Entered by the technician", and lives in `App.tech_ident` for the
+  session only: never write it (or the VIN) to disk.
 
 ## GUI and threading
 

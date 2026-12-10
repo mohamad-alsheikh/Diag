@@ -57,6 +57,14 @@ installers/
 oem_data/
 
 # ---------------------------------------------------------------
+# NHTSA vPIC database: public domain, but too big for git (> 100 MB).
+# It lives in %APPDATA%\CarDiag\vpic.sqlite (see README 1c).
+# ---------------------------------------------------------------
+*.sqlite
+*.sqlite.part
+vPICList*
+
+# ---------------------------------------------------------------
 # Python and tooling
 # ---------------------------------------------------------------
 __pycache__/

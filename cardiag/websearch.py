@@ -1,8 +1,9 @@
 """Web search for a fault code: builds the search text and the Google / YouTube link.
 
 No window code here, so it can be tested. The VIN is only used to find the
-make and the model year. The VIN itself, and any other customer data, never
-goes into the search text.
+make and the model year; the model and engine size come from the NHTSA lookup
+(vehicle_ident). The VIN itself, and any other customer data, never goes into
+the search text.
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ class Vehicle:
     make: str | None = None
     model: str | None = None
     year: int | None = None
+    engine: str | None = None          # engine size, e.g. "2.5L"
 
     @property
     def known(self) -> bool:
@@ -50,12 +52,21 @@ def brand_make(brand) -> str | None:
     return brand.name("en").split("/")[0].strip() or None
 
 
-def vehicle_for_search(vin: str | None = None, brand=None) -> Vehicle:
+def vehicle_for_search(vin: str | None = None, brand=None, ident=None) -> Vehicle:
     """Make and model year from the VIN; the brand file gives the make when
-    the VIN does not (module codes are read with that brand's data)."""
+    the VIN does not (module codes are read with that brand's data). ident is
+    what NHTSA knows about this VIN (vehicle_ident.VehicleIdent): it adds the
+    model and the engine size."""
+    if ident is not None and ident.vin != vin:
+        ident = None
     make = make_from_vin(vin) or brand_make(brand)
+    if make is None and ident is not None and ident.make:
+        make = ident.make.title()
     year = year_from_vin(vin) if make else None
-    return Vehicle(make=make, year=year)
+    if ident is None or make is None:
+        return Vehicle(make=make, year=year)
+    return Vehicle(make=make, model=ident.model, year=ident.year or year,
+                   engine=ident.displacement_text)
 
 
 def base_code(code: str) -> str:
@@ -74,7 +85,8 @@ def search_query(code: str, vehicle: Vehicle | None = None, lang: str = "en") ->
     code = base_code(code)
     vehicle = vehicle or Vehicle()
     if vehicle.known:
-        parts = [code, vehicle.make, vehicle.model, str(vehicle.year) if vehicle.year else None]
+        parts = [code, vehicle.make, vehicle.model, str(vehicle.year) if vehicle.year else None,
+                 vehicle.engine]
         if lang == "ar":
             parts.append("عطل")
     else:

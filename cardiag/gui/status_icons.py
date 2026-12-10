@@ -11,12 +11,14 @@ from __future__ import annotations
 import tkinter as tk
 from tkinter import ttk
 
-from ..presentation import BATTERY_COLORS, battery_level, battery_text, header_tips
+from ..presentation import (BATTERY_COLORS, battery_level, battery_text, header_tips,
+                            odometer_text)
 
 ON = "#16a34a"
 OFF = "#9ca3af"
 BAD = "#dc2626"
 FONT_BOLD = ("Segoe UI", 11, "bold")
+ODO_FG = "#334155"
 
 
 class Tooltip:
@@ -85,19 +87,21 @@ def draw_globe(c: tk.Canvas, color: str, online: bool | None):
 
 
 class StatusIcons(tk.Frame):
-    """Battery (with the voltage), VCI and internet, in that order from the
-    start side (mirrored in Arabic)."""
+    """Battery (with the voltage), VCI, internet and the odometer, in that
+    order from the start side (mirrored in Arabic)."""
 
-    def __init__(self, parent, tr, bg=None):
+    def __init__(self, parent, tr, bg=None, prefs: dict | None = None):
         if bg is None:          # a ttk frame has no -background: use its style's
             bg = ttk.Style().lookup("TFrame", "background") or "#f0f0f0"
         super().__init__(parent, bg=bg)
         self.tr = tr
+        self.prefs = prefs if prefs is not None else {}     # the units (Settings)
         side = "right" if tr.rtl else "left"
         self.volts = None
         self.vci_name: str | None = None
         self.protocol: str | None = None
         self.online: bool | None = None
+        self.odometer = None            # km, None when the car did not report it
 
         def canvas():
             return tk.Canvas(self, width=34, height=30, bg=bg, highlightthickness=0)
@@ -110,6 +114,8 @@ class StatusIcons(tk.Frame):
         self.vci.pack(side=side, padx=(0, 12) if not tr.rtl else (12, 0))
         self.internet = canvas()
         self.internet.pack(side=side)
+        self.odo = tk.Label(self, font=FONT_BOLD, fg=ODO_FG, bg=bg)
+        self.odo.pack(side=side, padx=(16, 0) if not tr.rtl else (0, 16))
         self.tips = {"battery": Tooltip(self.battery, rtl=tr.rtl),
                      "battery_value": Tooltip(self.battery_value, rtl=tr.rtl),
                      "vci": Tooltip(self.vci, rtl=tr.rtl),
@@ -130,6 +136,10 @@ class StatusIcons(tk.Frame):
         self.vci_name = name
         self.refresh()
 
+    def set_odometer(self, km):
+        self.odometer = km
+        self.refresh()
+
     def set_internet(self, online: bool | None):
         self.online = online
         self.refresh()
@@ -141,6 +151,7 @@ class StatusIcons(tk.Frame):
         self.battery_value.configure(text=tr.ui(battery_text(self.volts, tr)), fg=color)
         draw_plug(self.vci, ON if self.vci_name else OFF, bool(self.vci_name))
         draw_globe(self.internet, ON if self.online else OFF, self.online)
+        self.odo.configure(text=tr.ui(odometer_text(self.odometer, tr, self.prefs)))
         tips = header_tips(tr, self.volts, self.vci_name, self.online, self.protocol)
         for key, tip in self.tips.items():
             tip.text = tr.ui(tips["battery" if key == "battery_value" else key])

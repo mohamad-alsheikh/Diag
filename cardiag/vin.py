@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 from datetime import date
 
-from .brand_index import BrandEntry, load_all_makes
+from .brand_index import BrandEntry, load_all_makes, load_brand_index, normalize
 
 VIN_RE = re.compile(r"^[A-HJ-NPR-Z0-9]{17}$")
 VIN_LEN = 17
@@ -77,6 +77,27 @@ def make_for_vin(vin: str | None, makes=None) -> BrandEntry | None:
         if vin[:3] in make.wmi:
             return make
     return None
+
+
+def detect_brand(vin: str | None, known_make: str | None = None,
+                 makes=None, tiles=None) -> BrandEntry | None:
+    """The brand tile of a car, from its VIN alone (Auto Detect), or None.
+
+    The WMI decides. Only when it is not listed, or several makes share it
+    (Chrysler, Dodge, Jeep and RAM), known_make is used: the make from the
+    NHTSA database or from the technician. A make without a tile (e.g. Skoda)
+    gives None: the car then opens in generic OBD2 mode."""
+    if not valid_vin(vin):
+        return None
+    tiles = load_brand_index() if tiles is None else tiles
+    make = make_for_vin(vin, makes)
+    if make is not None and not make.shared:
+        return next((t for t in tiles if t.key == make.key), None)
+    name = normalize(known_make or "")
+    found = next((t for t in tiles if name and name in t.search_keys), None)
+    if found is not None and make is not None and found.group != make.group:
+        return None
+    return found
 
 
 def brand_check(vin: str | None, choice: BrandEntry | None, makes=None) -> str:

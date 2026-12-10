@@ -19,7 +19,7 @@ from cardiag.settings import load_settings, save_settings
 ROOT = Path(__file__).resolve().parent.parent
 PREFIXES = ("app|lang|bar|device|tab|vehicle|mil|ecu|kind|codes|live|log|status|dialog|"
             "battery|interval|clear|report|errors|unit|modules|search|home|session|summary|connect|vin|"
-            "menu|autoscan|action|erase|header|footer|unitpage")
+            "menu|autoscan|action|erase|header|footer|unitpage|ident|gearbox|settings")
 KEY_IN_CODE = re.compile(r"""["']((?:%s)\.[a-z0-9_.]*[a-z0-9_])["']""" % PREFIXES)
 
 
@@ -53,6 +53,8 @@ class TranslationFileTests(unittest.TestCase):
         missing = []
         for path in (ROOT / "cardiag").rglob("*.py"):
             for key in KEY_IN_CODE.findall(path.read_text(encoding="utf-8")):
+                if key.endswith(".json"):          # a file name such as settings.json
+                    continue
                 if key not in self.en:
                     missing.append(f"{path.name}: {key}")
         self.assertEqual(missing, [])

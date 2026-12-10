@@ -147,6 +147,8 @@ class ArabicTranslationTests(unittest.TestCase):
             with open(path, encoding="utf-8") as f:
                 for module in json.load(f)["modules"]:
                     names[f"{path.stem}:{module['name']['en']}"] = module["name"]["ar"]
+                    if "full" in module:            # the long name in the Auto scan List
+                        names[f"{path.stem}:{module['full']['en']}"] = module["full"]["ar"]
         self.assertGreater(len(names), 50)
         bad = [f"{k}: {t}" for k, t in names.items() if any(w in t for w in old)]
         self.assertEqual(bad, [])

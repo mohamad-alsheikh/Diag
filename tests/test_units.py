@@ -22,7 +22,7 @@ from cardiag.netcheck import MIN_INTERVAL, InternetChecker, is_online
 from cardiag.obd import Dtc, ObdClient
 from cardiag.presentation import (BATTERY_BAD, BATTERY_LOW, BATTERY_OK, battery_level,
                                   battery_text, header_tips, quick_erase_body,
-                                  unit_code_groups)
+                                  unit_list_codes)
 from cardiag.report.model import SessionSnapshot, build_report
 from cardiag.sim import SimulatedCanBus
 
@@ -102,7 +102,7 @@ class SimulatorMergeTests(unittest.TestCase):
             self.assertEqual([g.system for g in report.dtc_groups], [r.name for r in faults])
             for g, r in zip(report.dtc_groups, faults):
                 self.assertEqual(len(g.rows), r.count, r.name)
-                shown = sum(len(m.codes) for k in unit_code_groups(r, tr) for m in k.modules)
+                shown = len(unit_list_codes(r, tr))
                 self.assertEqual(shown, r.count, r.name)
 
     def test_quick_erase_lists_a_merged_unit_once_and_uses_both_clears(self):

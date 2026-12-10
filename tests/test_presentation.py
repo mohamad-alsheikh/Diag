@@ -100,6 +100,12 @@ class FormattingTests(unittest.TestCase):
         self.assertEqual(module_label(0x7E9, None, "transmission", EN),
                          f"{EN('ecu.transmission')} [7E9]")
 
+    def test_odometer_text(self):
+        from cardiag.presentation import odometer_text
+        self.assertEqual(odometer_text(123456.7, EN), "ODO: 123,457 km")
+        self.assertEqual(odometer_text(None, EN), "ODO: --")
+        self.assertEqual(odometer_text(0, AR), AR("bar.odo", value="0 " + AR("unit.km")))
+
     def test_mil_and_battery(self):
         self.assertIn("2", mil_text(MonitorStatus(True, 2), EN))
         self.assertNotEqual(mil_text(MonitorStatus(False, 0), AR), mil_text(MonitorStatus(True, 0), AR))
@@ -147,3 +153,52 @@ class GraphHelperTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AutoScanListTextTests(unittest.TestCase):
+    """Texts of the Auto scan List, the footer and the header path."""
+
+    def row(self, result="faults", count=2, codes=()):
+        from cardiag.quickscan import SystemRow
+        return SystemRow("obd", 0x7E8, "Engine (ECM)", "7E8", result, count, codes=list(codes))
+
+    def test_status(self):
+        from cardiag.presentation import unit_list_status
+        self.assertEqual(unit_list_status(self.row(), EN), "Fault | 2")
+        self.assertEqual(unit_list_status(self.row("ok", 0), EN), EN("summary.result.ok"))
+        self.assertEqual(unit_list_status(self.row("no_answer", None), AR),
+                         AR("summary.result.no_answer"))
+
+    def test_codes_in_type_order_then_by_code(self):
+        from cardiag.obd.dtc import Dtc
+        from cardiag.presentation import unit_list_codes
+        codes = [Dtc("P0420", "Pending", 0x7E8), Dtc("P0301", "Stored", 0x7E8),
+                 Dtc("P0171", "Stored", 0x7E8), Dtc("P0301", "Permanent", 0x7E8),
+                 Dtc("P0301", "Stored", 0x7E8)]
+        rows = unit_list_codes(self.row(codes=codes), EN)
+        self.assertEqual([(c, k) for c, _, k in rows],
+                         [("P0171", "Stored"), ("P0301", "Stored"), ("P0420", "Pending"),
+                          ("P0301", "Permanent")])
+        self.assertTrue(all(desc for _, desc, _ in rows))
+
+    def test_gearbox(self):
+        from cardiag.presentation import gearbox_text
+        self.assertEqual(gearbox_text("Automatic", EN), "Automatic")
+        self.assertEqual(gearbox_text("Manual/Standard", EN), "Manual")
+        self.assertEqual(gearbox_text("Continuously Variable Transmission (CVT)", EN), "CVT")
+        self.assertEqual(gearbox_text("Dual-Clutch Transmission (DCT)", EN), "Dual clutch")
+        self.assertIsNone(gearbox_text(None, EN))
+        self.assertEqual(gearbox_text("Automatic", AR), AR("gearbox.automatic"))
+
+    def test_footer_info_and_path(self):
+        from cardiag.presentation import car_info_text, path_text
+        from cardiag.vehicle_ident import VehicleIdent
+        ident = VehicleIdent("X" * 17, "local", model="Camry", year=2018,
+                             displacement_l="2.5", cylinders=4, transmission="Automatic")
+        text = car_info_text("Toyota", ident, 2018, EN)
+        self.assertTrue(text.startswith("Toyota / Camry / 2.5L"), text)
+        self.assertTrue(text.endswith(" / 2018 / Automatic"), text)
+        self.assertEqual(car_info_text("Toyota", None, 2002, EN), "Toyota / 2002")
+        self.assertEqual(car_info_text(None, None, None, EN), "-")
+        self.assertEqual(path_text(["Toyota", "", "Auto scan"]), "Toyota > Auto scan")
+        self.assertEqual(path_text(["a", "b"], rtl=True), "a \u2190 b")

@@ -14,6 +14,7 @@ from .diag import ERROR, OK
 from .i18n import Translator
 from .obd import dtc as dtc_mod
 from .obd.pids import PIDS, MonitorStatus
+from .vehicle_ident import SRC_TECH, TECH, VehicleIdent
 
 KIND_ORDER = ("Stored", "Pending", "Permanent")
 
@@ -213,6 +214,31 @@ def unit_name(unit: str, tr: Translator) -> str:
     return unit if text == key else text
 
 
+# what the car reports -> (setting, the choice that converts, new unit, convert)
+CONVERSIONS = {
+    "km": ("distance", "mi", "mi", lambda v: v * 0.621371),
+    "km/h": ("distance", "mi", "mph", lambda v: v * 0.621371),
+    "°C": ("temperature", "F", "°F", lambda v: v * 9 / 5 + 32),
+    "kPa": ("pressure", "psi", "psi", lambda v: v * 0.145038),
+}
+
+
+def shown_unit(unit: str, prefs: dict) -> str:
+    """The unit the window shows for a value the car reports in 'unit'."""
+    conv = CONVERSIONS.get(unit)
+    return conv[2] if conv and prefs.get(conv[0]) == conv[1] else unit
+
+
+def convert_value(value, unit: str, prefs: dict):
+    """A value from the car in the unit the technician picked in Settings
+    (km -> miles, °C -> °F, kPa -> psi). Other values are left as they are."""
+    conv = CONVERSIONS.get(unit)
+    if conv is None or prefs.get(conv[0]) != conv[1] or isinstance(value, bool) \
+            or not isinstance(value, (int, float)):
+        return value
+    return conv[3](value)
+
+
 def format_value(value) -> str:
     """Numbers with sensible decimals; anything else as text."""
     if isinstance(value, bool):
@@ -260,16 +286,6 @@ def battery_no_power(volts) -> bool:
 UNIT_KINDS = ("Stored", "Pending", "Permanent", "History")
 
 
-def unit_code_groups(row, tr: Translator) -> list[KindGroup]:
-    """The codes of one control unit (quickscan.SystemRow, OBD2 and module
-    codes already merged): stored and pending always, permanent and history
-    only when the unit has them. No module heading: it is one unit."""
-    present = {d.kind for d in row.codes}
-    kinds = [k for k in UNIT_KINDS if k in ("Stored", "Pending") or k in present]
-    return group_dtcs(row.codes, tr, lambda _: "", kinds=kinds,
-                      help_prefix="autoscan.group_help.", title_prefix="autoscan.group_title.")
-
-
 def unit_status_text(row, tr: Translator) -> str:
     """'Faults found - 4 codes' under the unit's name."""
     text = tr(f"summary.result.{row.result}")
@@ -278,6 +294,41 @@ def unit_status_text(row, tr: Translator) -> str:
         text = tr("autoscan.unit_status", result=text,
                   codes=tr(f"autoscan.unit_codes{one}", count=row.count))
     return text
+
+
+def unit_list_status(row, tr: Translator) -> str:
+    """The Auto scan List's status: 'Fault | 4' when the unit has codes,
+    otherwise its result ('No codes', 'No answer', ...)."""
+    if row.result == "faults" and row.count:
+        return tr("autoscan.fault_count", count=row.count)
+    return tr(f"summary.result.{row.result}")
+
+
+def unit_list_codes(row, tr: Translator) -> list[tuple[str, str, str]]:
+    """(code, description, type) for every code of one unit (OBD2 and module
+    codes already merged), under its line in the Auto scan List and in the
+    unit's Trouble codes table: stored, pending, permanent, history, then by code.
+    A code read as two types is shown once per type."""
+    seen, out = set(), []
+    for kind in UNIT_KINDS:
+        for d in sorted((d for d in row.codes if d.kind == kind), key=lambda d: d.code):
+            if (d.code, kind) in seen:
+                continue
+            seen.add((d.code, kind))
+            out.append((d.code, dtc_description(d.code, tr)[0], tr(f"kind.{kind}")))
+    return out
+
+
+def gearbox_text(transmission: str | None, tr: Translator) -> str | None:
+    """NHTSA's 'Transmission Style' as one word: Automatic, Manual, CVT, ..."""
+    t = (transmission or "").lower()
+    if not t:
+        return None
+    for word, key in (("manual", "manual"), ("cvt", "cvt"), ("continuously", "cvt"),
+                      ("dual", "dct"), ("dct", "dct"), ("automatic", "automatic")):
+        if word in t:
+            return tr(f"gearbox.{key}")
+    return None
 
 
 def units_count_text(summary, tr: Translator) -> str:
@@ -354,6 +405,19 @@ def battery_level(volts) -> str:
     if volts is None or not is_number(volts) or volts < 11.5:
         return BATTERY_BAD
     return BATTERY_LOW if volts <= 12.0 else BATTERY_OK
+
+
+def odometer_text(km, tr: Translator, prefs: dict | None = None) -> str:
+    """The header's 'ODO: 123,456 km' (or miles, from Settings); '--' when
+    the car did not report it (PID A6 is missing on many cars)."""
+    if km is None:
+        value = "--"
+    else:
+        from .report.details import format_km
+        prefs = prefs or {}
+        value = (f"{format_km(convert_value(km, 'km', prefs))} "
+                 f"{unit_name(shown_unit('km', prefs), tr)}")
+    return tr("bar.odo", value=value)
 
 
 def header_tips(tr: Translator, volts, vci_name: str | None, online: bool | None,
@@ -492,3 +556,76 @@ def nice_ticks(lo: float, hi: float, count: int = 5) -> list[float]:
         ticks.append(round(v, 10))
         v += step
     return ticks
+
+
+# ---------------------------------------------------------------- vehicle model (VIN decode)
+def ident_engine_text(ident, tr: Translator) -> str | None:
+    """'2.5L · 4 cyl. · A25A-FKS · Hybrid' from what NHTSA knows, or None.
+    In Arabic the cylinders come first: next to '2.5L' the bidi rules would
+    join '2.5L · 4' into one left-to-right run, away from its word."""
+    if ident is None:
+        return None
+    cylinders = tr("ident.cylinders", count=ident.cylinders) if ident.cylinders else None
+    parts = ([cylinders, ident.displacement_text] if tr.rtl
+             else [ident.displacement_text, cylinders])
+    parts.append(ident.engine_model)
+    if ident.electric:
+        parts.append(tr("ident.electric"))
+    elif ident.hybrid:
+        parts.append(tr("ident.hybrid"))
+    elif ident.diesel:
+        parts.append(tr("ident.diesel"))
+    parts = [p for p in parts if p]
+    return " · ".join(parts) or None
+
+
+def car_info_text(make: str | None, ident, year, tr: Translator) -> str:
+    """The footer's 'Toyota / Camry / 2.5L · 4 cyl. / 2018 / Automatic':
+    what is known, in that order."""
+    parts = [make]
+    if ident is not None:
+        parts += [ident.model, ident_engine_text(ident, tr)]
+    parts.append(str(year) if year else None)
+    if ident is not None:
+        parts.append(gearbox_text(ident.transmission, tr))
+    return " / ".join(p for p in parts if p) or "-"
+
+
+def path_text(parts, rtl: bool = False) -> str:
+    """The header's path, e.g. 'Toyota > Camry 2018 (Automatic) > Auto scan'.
+    In Arabic the arrow points left (a plain '>' would point backwards)."""
+    return (" ← " if rtl else " > ").join(p for p in parts if p)
+
+
+def ident_source_text(state: str | None, tr: Translator, ident=None) -> str:
+    """Where the model and engine on step 2 come from (or why they are
+    missing). state is a vehicle_ident status, or None without a VIN. An
+    ident the technician entered says so, whatever NHTSA answered."""
+    if ident is not None and ident.source == SRC_TECH:
+        state = TECH
+    return tr(f"ident.state_{state}") if state else "-"
+
+
+def engine_option_text(option, tr: Translator) -> str:
+    """One line of the engine list in the "Model and engine" window, e.g.
+    '2.5L · 4 cyl. · A25A-FKS · Hybrid' (vpic.catalog.EngineOption)."""
+    ident = VehicleIdent(vin="", source="", engine_model=option.engine_model,
+                         displacement_l=option.displacement_l,
+                         cylinders=option.cylinders, fuel=option.fuel,
+                         electrification=option.electrification)
+    return ident_engine_text(ident, tr) or "-"
+
+
+def engine_choice_text(choice, tr: Translator) -> str:
+    """An engine line with the list it came from, e.g.
+    '2.5L · 4 cyl. · A25A-FKS (Gulf list, draft)' (vehicle_lists.EngineChoice)."""
+    origin = ("ident.origin_gulf_checked" if choice.verified else "ident.origin_gulf"
+              ) if choice.origin == "gulf" else "ident.origin_nhtsa"
+    return "%s (%s)" % (engine_option_text(choice.option, tr), tr(origin))
+
+
+def vehicle_name(make: str | None, model: str | None) -> str | None:
+    """'Toyota Camry'. The model is left out when the make already says it."""
+    if make and model and model.lower() not in make.lower():
+        return f"{make} {model}"
+    return make or model

@@ -171,6 +171,8 @@ class BrandScreenWindowTests(unittest.TestCase):
         self.assertEqual(self.app.screen, "connect")
         self.app.connect()
         self.wait(lambda: self.app.obd is not None and not self.app.connecting)
+        self.app.read_vin()                                 # Connect does not read it
+        self.wait(lambda: not self.app.vin_reading)
         self.app.continue_to_main()
         self.assertEqual(self.app.screen, "main")
 

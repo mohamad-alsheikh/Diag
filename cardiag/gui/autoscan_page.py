@@ -1,16 +1,19 @@
 """The Auto scan page of step 3: two views of the same list of control units.
 
   * Topology: every control unit as a coloured box under the OBD box.
-  * List: one row per control unit (name, result, codes, address), large
-    and easy to read. A click opens the unit's fault codes.
+  * List (gui/unit_list.py): one numbered line per control unit (full
+    name, "Fault | 4", an arrow to open it), with its codes under it: code,
+    description and type (stored, pending, permanent).
 
 There is ONE list: a unit that answers OBD2 and the module scan (e.g. the
 engine ECU) is one row with its codes merged (quickscan.build_summary). The
 report uses the same rows, so the counts always match.
 
-Top right: the total number of fault codes and the scan progress. In
-Topology a click selects a box and a double-click (or Enter System) opens
-it; in the List one click opens it. A unit opens on the Control units page
+When the engine unit's check-engine light is on (after a Fault Scan), a
+yellow engine symbol sits next to its name in both views (gui/mil_icon.py).
+
+Top right: the total number of fault codes and the scan progress. A click
+selects a unit; a double-click, the List's arrow or Enter System opens it. A unit opens on the Control units page
 (gui/units_page.py), on its Fault codes; its Back returns here.
 """
 
@@ -20,18 +23,16 @@ import tkinter as tk
 from tkinter import font as tkfont
 from tkinter import ttk
 
-from ..quickscan import SYS_ERROR, SYS_FAULTS, SYS_OK, ScanSummary, SystemRow
+from ..quickscan import ScanSummary, SystemRow
+from ..settings import font_factor
 from .topology_view import TopologyView
+from .unit_list import UnitList
 from .widgets import MUTED
 
 TOPOLOGY, LIST = "topology", "list"
 FONT = ("Segoe UI", 10)
 FONT_BOLD = ("Segoe UI", 10, "bold")
-ROW_FONT = ("Segoe UI", 13)
-ROW_FONT_BOLD = ("Segoe UI", 13, "bold")
 WARNING_RED = "#b71c1c"
-RESULT_MARKS = {SYS_OK: "✔", SYS_FAULTS: "✖", SYS_ERROR: "!"}
-RESULT_FG = {SYS_OK: "#15803d", SYS_FAULTS: WARNING_RED, SYS_ERROR: "#b45309"}
 
 
 class AutoScanPage(ttk.Frame):
@@ -48,21 +49,20 @@ class AutoScanPage(ttk.Frame):
         head = ttk.Frame(self.views)
         head.pack(fill="x")
         style = ttk.Style()
-        style.configure("View.Toolbutton", font=FONT_BOLD, padding=(16, 5))
-        style.configure("Units.Treeview", font=ROW_FONT, rowheight=40)
-        style.configure("Units.Treeview.Heading", font=("Segoe UI", 11, "bold"), padding=(6, 6))
+        style.configure("View.Toolbutton", font=("Segoe UI", 12, "bold"), padding=(22, 7))
         for key in (TOPOLOGY, LIST):
             ttk.Radiobutton(head, text=tr.ui(tr(f"autoscan.{key}")), value=key,
                             variable=self.view, style="View.Toolbutton",
                             command=self._switch).pack(side=s, padx=(0, 2))
-        self.progress = ttk.Progressbar(head, length=150, maximum=1.0, mode="determinate")
+        self.progress = ttk.Progressbar(head, length=180, maximum=1.0, mode="determinate")
         self.progress.pack(side=e, padx=(8, 0) if not tr.rtl else (0, 8))
         self.percent = tk.StringVar(value="")
-        ttk.Label(head, textvariable=self.percent, font=FONT, width=5,
-                  anchor="center").pack(side=e)
+        # shown only while there is a number, so "Not scanned yet" sits by the bar
+        self.percent_label = ttk.Label(head, textvariable=self.percent, font=FONT, width=5,
+                                       anchor="center")      # packed by set_progress
         self.total_var = tk.StringVar(value="")
         self.total_label = ttk.Label(head, textvariable=self.total_var, font=FONT_BOLD)
-        self.total_label.pack(side=e, padx=10)
+        self.total_label.pack(side=e, padx=(10, 4) if not tr.rtl else (4, 10))
 
         # the hint shares the row with the view buttons: the units get the height
         self.hint_var = tk.StringVar()
@@ -77,29 +77,15 @@ class AutoScanPage(ttk.Frame):
         body.pack(fill="both", expand=True, pady=(6, 0))
         self.topology_frame = ttk.Frame(body)
         self.topology = TopologyView(self.topology_frame, tr, on_select=self._picked,
-                                     on_open=self.open_unit)
+                                     on_open=self.open_unit, scale=font_factor(app.settings))
         # the legend first, at the bottom: on a short window the picture shrinks, not it
         self.topology.legend.pack(side="bottom", anchor=app.anchor, pady=(4, 0))
         self.topology.pack(fill="both", expand=True)
 
         self.list_frame = ttk.Frame(body)
-        self.tree = app._make_tree(self.list_frame, [
-            # widths for the smallest window; the name column takes any extra room
-            ("name", "autoscan.col_unit", 330, "text", True),
-            ("result", "summary.col_result", 165, "text", False),
-            ("codes", "summary.col_codes", 70, "center", False),
-            ("address", "summary.col_address", 170, "text", False)], style="Units.Treeview")
-        t = self.tree
-        for result, color in RESULT_FG.items():
-            t.tag_configure(result, foreground=color)
-        t.tag_configure(SYS_FAULTS, font=ROW_FONT_BOLD)
-        t.tag_configure("silent", foreground=MUTED)
-        t.tag_configure("odd", background="#f8fafc")
-        t.pack(fill="both", expand=True)
-        t.bind("<<TreeviewSelect>>", lambda e: self._tree_selected())
-        t.bind("<ButtonRelease-1>", self._tree_click)
-        t.bind("<Return>", lambda e: self.open_unit(self.selected()))
-
+        self.list = UnitList(self.list_frame, tr, on_select=self._picked,
+                             on_open=self.open_unit)
+        self.list.pack(fill="both", expand=True)
         self._switch()
 
     # ------------------------------------------------------------------ views
@@ -135,23 +121,10 @@ class AutoScanPage(ttk.Frame):
 
     # ------------------------------------------------------------------ data
     def show(self, summary: ScanSummary, scanned: bool):
-        app, tr, tree = self.app, self.tr, self.tree
+        app, tr = self.app, self.tr
         keep = app.selected_system          # kept by the window, also across rebuilds
-        tree.delete(*tree.get_children())
-        self.rows = {}
-        if not summary.rows:
-            tree.insert("", "end", iid="empty", tags=("silent",),
-                        values=app._row(tr("summary.no_systems"), "", "", ""))
-        for i, r in enumerate(summary.rows):
-            mark = RESULT_MARKS.get(r.result, "—")
-            text = tr(f"summary.result.{r.result}")
-            count = "-" if r.count is None else str(r.count)
-            tags = [r.result if r.result in RESULT_FG else "silent"]
-            if i % 2:
-                tags.append("odd")
-            tree.insert("", "end", iid=r.key, tags=tuple(tags),
-                        values=app._row(r.name, f"{mark}  {text}", count, r.address))
-            self.rows[r.key] = r
+        self.rows = {r.key: r for r in summary.rows}
+        self.list.show(summary.rows, tr("summary.no_systems"))
         self.topology.show(summary, {})
         self.total_var.set(tr.ui(tr("autoscan.dtcs", count=summary.total())) if scanned
                            else tr.ui(tr("summary.not_scanned_yet")))
@@ -162,6 +135,10 @@ class AutoScanPage(ttk.Frame):
         """0..1 while scanning; None hides the number (nothing scanned yet)."""
         self.progress["value"] = fraction or 0.0
         self.percent.set("" if fraction is None else f"{round(fraction * 100)}%")
+        if fraction is None:
+            self.percent_label.pack_forget()
+        elif not self.percent_label.winfo_manager():
+            self.percent_label.pack(side=self.app.end, before=self.total_label)
 
     # ------------------------------------------------------------------ one unit
     def open_unit(self, key: str | None):
@@ -179,32 +156,8 @@ class AutoScanPage(ttk.Frame):
         if key is not None and key not in self.rows:
             key = None
         self.topology.select(key)
-        current = self.tree.selection()
-        if key is None:
-            if current:
-                self.tree.selection_remove(*current)
-        elif tuple(current) != (key,):
-            self.tree.selection_set(key)
-            self.tree.see(key)
+        self.list.select(key)
         self.app.system_selected(key)
 
     def _picked(self, key: str):
         self.select(key)
-
-    def _tree_selected(self):
-        sel = self.tree.selection()
-        key = sel[0] if sel else None
-        if key is not None and key not in self.rows:      # the "no systems" line
-            self.tree.selection_remove(key)
-            return
-        if key != self.topology.selected:
-            self.topology.select(key)
-            self.app.system_selected(key)
-
-    def _tree_click(self, event):
-        """In the List, one click opens the unit's codes."""
-        if self.tree.identify_region(event.x, event.y) == "heading":
-            return
-        key = self.tree.identify_row(event.y)
-        if key in self.rows:
-            self.open_unit(key)

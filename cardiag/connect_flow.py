@@ -31,15 +31,19 @@ class StepView:
     message_key: str | None
     level: str
     can_continue: bool
-    offer_skip: bool            # show "Continue without VIN"
     manual_allowed: bool        # the car did not give a VIN, so one may be typed
 
 
 def step_view(connected: bool, car_vin: str | None, manual_vin: str | None, choice,
-              vin_read: bool = True, makes=None) -> StepView:
+              vin_read: bool = True, makes=None, vin_tried: bool = True,
+              auto: bool = False, looking: bool = False) -> StepView:
     """car_vin: the VIN read from the car (only while connected); vin_read:
-    a read was tried on this connection; choice: the brand entry from the
-    first screen, or None for Generic OBD2."""
+    no read is running now; vin_tried: "Read VIN from car" was clicked on
+    this connection (Connect itself does not read the VIN); choice: the
+    brand entry from the first screen, or None for Generic OBD2.
+    auto: Auto Detect was picked, so choice is the brand found from the VIN
+    (None: not found); looking: the NHTSA lookup, which may still find it, is
+    running."""
     car_vin = car_vin if connected else None
     vin = car_vin or manual_vin
     source = "car" if car_vin else ("manual" if manual_vin else None)
@@ -52,26 +56,32 @@ def step_view(connected: bool, car_vin: str | None, manual_vin: str | None, choi
 
     if check == MISMATCH:
         return StepView(**common, message_key="connect.wrong_brand", level=ERROR,
-                        can_continue=False, offer_skip=False)
+                        can_continue=False)
     if not connected:
         return StepView(**common, message_key="connect.need_connection", level=INFO,
-                        can_continue=False, offer_skip=False)
+                        can_continue=False)
     if vin is None:
         if not vin_read:
             return StepView(**common, message_key="connect.reading_vin", level=INFO,
-                            can_continue=False, offer_skip=False)
+                            can_continue=False)
+        if not vin_tried:
+            return StepView(**common, message_key="connect.read_vin_next", level=INFO,
+                            can_continue=False)
         return StepView(**common, message_key="connect.no_vin", level=WARN,
-                        can_continue=False, offer_skip=True)
+                        can_continue=False)
+    if auto:
+        if choice is not None:
+            return StepView(**common, message_key="connect.auto_found", level=OK,
+                            can_continue=True)
+        if looking:
+            return StepView(**common, message_key="connect.auto_looking", level=INFO,
+                            can_continue=False)
+        return StepView(**common, message_key="connect.auto_unknown", level=WARN,
+                        can_continue=True)
     key, level = {
         MATCH: ("connect.brand_ok", OK),
         UNKNOWN: ("connect.brand_unknown", WARN),
         NO_BRAND: ("connect.generic_ok", OK),
     }[check]
-    return StepView(**common, message_key=key, level=level, can_continue=True,
-                    offer_skip=False)
+    return StepView(**common, message_key=key, level=level, can_continue=True)
 
-
-def ecu_names_text(info: dict) -> str | None:
-    """Names the modules reported (Mode 09 PID 0A), e.g. 'ECM EngineControl'."""
-    names = [name for _, name, _, _ in info.get("ecus", []) if name]
-    return ", ".join(dict.fromkeys(names)) or None

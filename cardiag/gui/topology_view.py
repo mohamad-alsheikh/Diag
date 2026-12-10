@@ -12,6 +12,7 @@ from tkinter import ttk
 from ..i18n import Translator
 from ..quickscan import ScanSummary
 from ..topology import COLORS, LEGEND, ROOT_COLORS, Layout, layout
+from . import mil_icon
 
 BG = "#f6f8fb"
 LINE = "#94a3b8"
@@ -22,9 +23,10 @@ FONT_BOLD = ("Segoe UI", 9, "bold")
 
 
 class TopologyView(ttk.Frame):
-    def __init__(self, parent, tr: Translator, on_select=None, on_open=None):
+    def __init__(self, parent, tr: Translator, on_select=None, on_open=None, scale=1.0):
         super().__init__(parent)
         self.tr = tr
+        self.scale = scale          # the text size from Settings
         self.on_select = on_select
         self.on_open = on_open
         self.summary = ScanSummary()
@@ -77,7 +79,7 @@ class TopologyView(ttk.Frame):
         c.delete("all")
         width = max(c.winfo_width(), 300)
         self.layout = lay = layout(self.summary, width, self.tr.rtl, self.titles,
-                                   self.tr("autoscan.root"))
+                                   self.tr("autoscan.root"), scale=self.scale)
         for link in lay.links:
             flat = [v for p in link.points for v in p]
             c.create_line(*flat, fill=LINE, width=2)
@@ -103,6 +105,11 @@ class TopologyView(ttk.Frame):
                               outline=border, width=2, tags=("node", n.key))
                 c.create_text(bx, n.y, text=n.badge, font=FONT_BOLD, fill=border,
                               tags=("node", n.key))
+            row = self.summary.row(n.key)
+            if row is not None and row.mil_on:
+                # the check-engine symbol on the corner away from the badge
+                mx = (n.x + n.w - mil_icon.BADGE_W - 6) if self.tr.rtl else n.x + 6
+                mil_icon.draw(c, mx, n.y - mil_icon.BADGE_H // 2, tags=("node", n.key, "mil"))
         c.configure(scrollregion=(0, 0, lay.width, lay.height))
 
     # ------------------------------------------------------------------ mouse
