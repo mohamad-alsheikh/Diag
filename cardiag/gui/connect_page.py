@@ -63,11 +63,12 @@ class ConnectPage:
                 ttk.Label(steps, text=T("connect.step_sep"), foreground=STEP_LATER).pack(
                     side=s, padx=6)
 
+        self.brand_var = tk.StringVar()      # Auto Detect fills it in from the VIN
         title = ttk.Frame(root, padding=(16, 2, 16, 6))
         title.pack(side="top", fill="x")
         ttk.Label(title, text=T("connect.title"), font=("Segoe UI Semibold", 18)).pack(
             anchor=anchor)
-        ttk.Label(title, text=T("connect.brand", brand=app._brand_label()),
+        ttk.Label(title, textvariable=self.brand_var,
                   font=("Segoe UI Semibold", 13), foreground="#1565c0").pack(anchor=anchor)
 
         body = ttk.Frame(root, padding=(16, 4, 16, 4))
@@ -188,8 +189,11 @@ class ConnectPage:
         app = self.app
         connected = app.obd is not None
         app.check_ident()
+        app.update_auto_brand()
+        self.brand_var.set(app.T("connect.brand", brand=app._brand_label()))
         view = step_view(connected, app.info.get("vin"), app.manual_vin, app.choice,
-                         vin_read=not app.vin_reading, vin_tried="vin" in app.info)
+                         vin_read=not app.vin_reading, vin_tried="vin" in app.info,
+                         auto=app.auto_detect, looking=app.ident_state == PENDING)
         self.view = view
         T, U = app.T, app.U
 

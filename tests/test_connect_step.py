@@ -99,6 +99,24 @@ class WmiTests(unittest.TestCase):
         self.assertEqual(V.brand_check(UNKNOWN_VIN, brand("jac")), V.UNKNOWN)
         self.assertEqual(V.brand_check(NISSAN_VIN, None), V.NO_BRAND)      # Generic OBD2
 
+    def test_detect_brand(self):
+        for vin, key in ((TOYOTA_VIN, "toyota"), (LEXUS_VIN, "lexus"), (KIA_VIN, "kia"),
+                         (AUDI_VIN, "audi"), (PORSCHE_VIN, "porsche")):
+            self.assertEqual(V.detect_brand(vin).key, key)
+        self.assertIsNone(V.detect_brand(None))
+        self.assertIsNone(V.detect_brand("JTDBR32E72012345"))            # not a VIN
+        self.assertIsNone(V.detect_brand(SKODA_VIN))                     # known, no tile
+        # a listed WMI wins over another source's make
+        self.assertEqual(V.detect_brand(TOYOTA_VIN, "NISSAN").key, "toyota")
+        # not listed, or shared by several makes: the known make decides
+        self.assertIsNone(V.detect_brand(UNKNOWN_VIN))
+        self.assertEqual(V.detect_brand(UNKNOWN_VIN, "MERCEDES-BENZ").key, "mercedes")
+        self.assertIsNone(V.detect_brand(UNKNOWN_VIN, "No such make"))
+        self.assertIsNone(V.detect_brand(JEEP_VIN))
+        self.assertEqual(V.detect_brand(JEEP_VIN, "JEEP").key, "jeep")
+        self.assertEqual(V.detect_brand(JEEP_VIN, "RAM").key, "ram")
+        self.assertIsNone(V.detect_brand(JEEP_VIN, "TOYOTA"))            # they disagree
+
     def test_requested_families(self):
         group = {make.key: make.group for make in bi.load_all_makes()}
         for keys in (("toyota", "lexus"), ("hyundai", "kia", "genesis"), ("nissan", "infiniti"),
@@ -192,6 +210,21 @@ class StepViewTests(unittest.TestCase):
         v = cf.step_view(True, NISSAN_VIN, None, None)
         self.assertEqual((v.check, v.message_key, v.can_continue),
                          (V.NO_BRAND, "connect.generic_ok", True))
+
+
+class AutoStepViewTests(unittest.TestCase):
+    def view(self, vin, choice, connected=True, **kw):
+        return cf.step_view(connected, vin, None, choice, auto=True, **kw)
+
+    def test_messages(self):
+        for view, key, go in (
+                (self.view(TOYOTA_VIN, brand("toyota")), "connect.auto_found", True),
+                (self.view(UNKNOWN_VIN, brand("mazda")), "connect.auto_found", True),
+                (self.view(UNKNOWN_VIN, None, looking=True), "connect.auto_looking", False),
+                (self.view(UNKNOWN_VIN, None), "connect.auto_unknown", True),
+                (self.view(None, None), "connect.no_vin", False),
+                (self.view(None, None, connected=False), "connect.need_connection", False)):
+            self.assertEqual((view.message_key, view.can_continue), (key, go))
 
 
 class ConnectStepWindowTests(unittest.TestCase):
@@ -526,6 +559,93 @@ class ConnectStepWindowTests(unittest.TestCase):
         self.assertEqual(self.page().view.check, V.NO_BRAND)
         self.app.continue_to_main()
         self.assertEqual(self.app.screen, "main")
+
+    # -------------------------------------------------------------- Auto Detect
+    def auto_connect(self, vin=SIM_VIN):
+        """The Auto Detect tile, Connect, then "Read VIN from car"."""
+        if self.app.screen == "home":
+            self.app.choose_auto()
+        self.assertEqual(self.app.screen, "connect")
+        with patch.object(self.app_mod.ObdClient, "read_vin", return_value=vin):
+            self.connect()
+            self.wait(lambda: self.app.ident_state != "pending")
+        self.root.update()
+        return self.page()
+
+    def test_auto_detect_finds_the_brand(self):
+        app = self.app
+        self.root.deiconify()                        # the tiles are laid out when shown
+        self.wait(lambda: app.home.auto_tile.winfo_ismapped())
+        self.assertEqual(app.home.auto_tile.grid_info()["row"], 0)   # next to Generic OBD2
+        self.assertEqual(app.home.auto_tile.grid_info()["column"], 1)
+        app.home.auto_tile.event_generate("<Button-1>")
+        self.root.update()
+        self.root.withdraw()
+        self.assertEqual(app.screen, "connect")
+        self.assertFalse(app.connecting)             # Connect is the technician's click
+        self.assertIn(app.tr("home.auto"), self.page().brand_var.get())
+        # Connect only connects: reading the VIN is its own step
+        with patch.object(self.app_mod.ObdClient, "read_vin",
+                          side_effect=AssertionError("Connect must not read the VIN")):
+            self.connect(read_vin=False)
+        self.assertFalse(app.vin_reading)
+        self.assertNotIn("vin", app.info)
+        self.assertIsNone(app.choice)
+        self.assertEqual(self.page().view.message_key, "connect.read_vin_next")
+        self.assertEqual(str(self.page().continue_btn["state"]), "disabled")
+        app.disconnect()
+        self.root.update()
+        page = self.auto_connect()
+        self.assertEqual(app.choice.key, "toyota")
+        self.assertIsNotNone(app.brand)                          # full support loaded
+        self.assertEqual(page.view.message_key, "connect.auto_found")
+        self.assertEqual(page.brand_var.get(), app.T("connect.brand", brand="Toyota"))
+        app.continue_to_main()
+        self.assertEqual(app.screen, "main")
+        self.assertIsNotNone(app.brand)
+        # back keeps the brand; the brand screen forgets it
+        brand_data = app.brand
+        app.go_connect()
+        self.wait(lambda: app.screen == "connect")
+        self.assertIs(app.brand, brand_data)
+        app.go_home()
+        self.wait(lambda: app.screen == "home")
+        self.assertFalse(app.auto_detect)
+        self.assertIsNone(app.choice)
+        self.choose("nissan")
+        self.connect()
+        self.assertEqual(self.page().view.check, V.MISMATCH)     # a picked brand: as before
+
+    def test_auto_detect_other_brand_and_unknown_car(self):
+        app = self.app
+        page = self.auto_connect(NISSAN_VIN)
+        self.assertEqual(app.choice.key, "nissan")
+        self.assertIsNone(app.brand)                             # OBD2 only for now
+        app.disconnect()
+        self.wait(lambda: app.obd is None)
+        self.assertIsNone(app.choice)                            # the next car may differ
+        with patch.object(self.app_mod.ObdClient, "read_vin", return_value=UNKNOWN_VIN):
+            self.connect()
+            self.wait(lambda: app.ident_state != "pending")
+        self.root.update()
+        self.assertIsNone(app.choice)
+        self.assertEqual(page.view.message_key, "connect.auto_unknown")
+        app.continue_to_main()                                   # generic OBD2
+        self.assertEqual(app.screen, "main")
+        self.assertEqual(app._brand_label(), app.tr("home.generic"))
+
+    def test_auto_detect_without_a_vin_from_the_car(self):
+        page = self.auto_connect(None)
+        self.assertEqual(page.view.message_key, "connect.no_vin")
+        page.vin_entry_var.set(KIA_VIN)
+        page.use_typed_vin()
+        self.assertEqual(self.app.choice.key, "kia")
+        # a corrected VIN changes the brand, and drops another brand's results
+        self.app.module_results = []
+        page.vin_entry_var.set(LEXUS_VIN)
+        page.use_typed_vin()
+        self.assertEqual(self.app.choice.key, "lexus")
+        self.assertIsNone(self.app.module_results)
 
     def test_arabic_step_two(self):
         self.choose("toyota")

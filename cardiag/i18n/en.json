@@ -185,7 +185,7 @@
   "search.youtube": "Search YouTube",
   "search.browser_failed": "Could not open the web browser.",
   "home.title": "Choose the car brand",
-  "home.subtitle": "Not sure, or the brand is not in the list? Pick Generic OBD2. It works on any car.",
+  "home.subtitle": "Not sure of the brand? Pick Auto Detect. Not in the list? Pick Generic OBD2: it works on any car.",
   "home.search": "Search:",
   "home.count": "{shown} of {total} brands",
   "home.no_match": "No brand matches this search.",
@@ -665,5 +665,10 @@
   "unit.mi": "mi",
   "unit.mph": "mph",
   "unit.°F": "°F",
-  "unit.psi": "psi"
+  "unit.psi": "psi",
+  "home.auto": "Auto Detect",
+  "home.auto_hint": "From the VIN",
+  "connect.auto_found": "Car detected: {brand}. Check the details above, then press Continue.",
+  "connect.auto_looking": "Finding the brand from the VIN...",
+  "connect.auto_unknown": "This VIN does not match a brand in our list. Press Continue to use Generic OBD2, or go back and choose the brand."
 }

@@ -48,7 +48,7 @@ from ..report.details import ReportDetails
 from ..settings import UNIT_CHOICES, font_factor, load_settings, save_settings
 from ..sim import SimulatedCanBus
 from ..vehicle_ident import PENDING, identify_offline
-from ..vin import make_for_vin, year_from_vin
+from ..vin import detect_brand, make_for_vin, year_from_vin
 from ..websearch import GOOGLE, YOUTUBE, search_query, search_url, vehicle_for_search
 from . import dialogs
 from .autoscan_page import AutoScanPage
@@ -197,6 +197,7 @@ class App:
         self.screen = "home"
         self.choice = None
         self.brand = None
+        self.auto_detect = False     # Auto Detect picked: the VIN decides the brand
         self.connect_page: ConnectPage | None = None
         self.manual_vin: str | None = None
         self.vin_reading = False
@@ -374,11 +375,15 @@ class App:
                  bg=HOME_BG, fg="#111827").pack(anchor=self.anchor)
         tk.Label(titles, text=self.T("home.subtitle"), font=("Segoe UI", 10),
                  bg=HOME_BG, fg=MUTED).pack(anchor=self.anchor)
-        self.home = BrandHome(page, self.tr, self.brand_entries, self.choose_brand)
+        self.home = BrandHome(page, self.tr, self.brand_entries, self.choose_brand,
+                              self.choose_auto)
         self.home.pack(fill="both", expand=True)
 
     def _brand_label(self) -> str:
-        return self.choice.name(self.tr.lang) if self.choice else self.tr("home.generic")
+        if self.choice:
+            return self.choice.name(self.tr.lang)
+        return self.tr("home.auto" if self.auto_detect and self.screen == "connect"
+                       else "home.generic")
 
     def _build_mode_note(self):
         """In generic OBD2 mode, say what the app can do for this car."""
@@ -624,6 +629,12 @@ class App:
         data; any other brand (or Generic OBD2) opens in generic OBD2 mode."""
         if self.screen != "home":
             return
+        self.auto_detect = False
+        self._set_brand(entry)
+        self.screen = "connect"
+        self._build_ui()
+
+    def _set_brand(self, entry):
         self.choice, self.brand = entry, None
         if entry is not None and entry.ready:
             try:
@@ -632,8 +643,32 @@ class App:
                 log.error("Brand data could not be loaded: %s", e)
         log.info("Brand chosen: %s (%s)", entry.key if entry else "generic",
                  "full" if self.brand else "generic OBD2")
+
+    def choose_auto(self):
+        """The Auto Detect tile: step 2 without a brand. The technician clicks
+        Connect, then "Read VIN from car", as for any brand; the VIN then
+        decides the brand."""
+        if self.screen != "home":
+            return
+        self.auto_detect = True
+        self._set_brand(None)
         self.screen = "connect"
         self._build_ui()
+
+    def update_auto_brand(self):
+        """Auto Detect, step 2: set the brand from the VIN in use."""
+        if not self.auto_detect or self.screen != "connect":
+            return
+        vin = (self.info.get("vin") if self.obd else None) or self.manual_vin
+        ident = self.vehicle_ident()
+        make = ident.make if ident is not None and ident.vin == vin else None
+        entry = detect_brand(vin, make, tiles=self.brand_entries)
+        if entry == self.choice:
+            return
+        self._set_brand(entry)
+        # results of a scan made as another brand do not belong to this one
+        self.dtcs, self.obd_error_key, self.module_results = None, None, None
+        self.selected_system, self.scan_progress, self.scan_time = None, None, None
 
     def go_home(self):
         """Step 2 -> step 1 (button or Esc): disconnects cleanly, then shows
@@ -662,6 +697,7 @@ class App:
         self.live_pids, self.live_selection, self.live_values = [], None, {}
         self.live_stats, self.live_time, self.graph_keys = {}, None, [None, None]
         self.choice, self.brand, self.manual_vin = None, None, None
+        self.auto_detect = False
         self.selected_system, self.scan_progress, self.open_unit = None, None, None
         self.report_details, self.scan_time = ReportDetails(), None
         self.tech_ident = None

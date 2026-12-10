@@ -101,6 +101,11 @@ click **Connect**, then **Continue**.
   * **Toyota** has full support: step 3 has the **Modules** tab.
   * Any other brand, and the **Generic OBD2** tile, open in generic OBD2 mode:
     engine codes and live data only, with a short note that full support is coming.
+  * **Auto Detect** (next to Generic OBD2) finds the brand for you. On step 2,
+    press **Connect**, then **Read VIN from car**, as for any brand. The VIN
+    then decides the brand (the WMI codes, then the NHTSA database). Check the car's details
+    and press **Continue**. If the car does not give its VIN, type it. If
+    the brand is not in our list, Continue opens generic OBD2 mode.
   * The list is in `cardiag/data/brands/index.json`. A brand becomes `"ready"`
     when it has its own brand file with module data.
 * **Step 2, Connect and identify:** the chosen brand and the three steps are at

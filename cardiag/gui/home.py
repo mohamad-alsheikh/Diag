@@ -23,6 +23,9 @@ READY = "#15803d"
 GENERIC_BG = "#1e3a5f"
 GENERIC_HOVER = "#27497a"
 GENERIC_SUB = "#c7d2e3"
+AUTO_BG = "#0f766e"
+AUTO_HOVER = "#0d9488"
+AUTO_SUB = "#ccfbf1"
 TILE_WIDTH = 176          # including the gap between tiles
 
 
@@ -70,9 +73,10 @@ class BrandTile(tk.Frame):
 
 class BrandHome(tk.Frame):
     """Search box on top, scrollable grid of tiles below. on_choose(entry)
-    is called with a BrandEntry, or with None for the Generic OBD2 tile."""
+    is called with a BrandEntry, or with None for the Generic OBD2 tile;
+    on_auto() for the Auto Detect tile next to it."""
 
-    def __init__(self, parent, tr: Translator, entries, on_choose):
+    def __init__(self, parent, tr: Translator, entries, on_choose, on_auto):
         super().__init__(parent, bg=BG)
         self.tr = tr
         self.entries = list(entries)
@@ -116,6 +120,9 @@ class BrandHome(tk.Frame):
             self.grid_frame, tr("home.generic"), tr("home.generic_hint"), "", READY,
             lambda: self.on_choose(None), self._wheel, bg=GENERIC_BG, hover=GENERIC_HOVER,
             fg="#ffffff", sub_fg=GENERIC_SUB)
+        self.auto_tile = BrandTile(
+            self.grid_frame, tr("home.auto"), tr("home.auto_hint"), "", READY,
+            on_auto, self._wheel, bg=AUTO_BG, hover=AUTO_HOVER, fg="#ffffff", sub_fg=AUTO_SUB)
         self.tiles = {}
         for e in self.entries:
             badge, color = ((tr("home.ready"), READY) if e.ready else (tr("home.obd_only"), MUTED))
@@ -140,9 +147,9 @@ class BrandHome(tk.Frame):
         if not self.columns:
             return
         shown = self.visible()
-        for w in (self.generic_tile, self.empty, *self.tiles.values()):
+        for w in (self.generic_tile, self.auto_tile, self.empty, *self.tiles.values()):
             w.grid_forget()
-        tiles = [self.generic_tile] + [self.tiles[e.key] for e in shown]
+        tiles = [self.generic_tile, self.auto_tile] + [self.tiles[e.key] for e in shown]
         for tile, (r, c) in zip(tiles, grid_positions(len(tiles), self.columns, self.tr.rtl)):
             tile.grid(row=r, column=c, padx=6, pady=6, sticky="nsew")
         for c in range(max(self.columns, 12)):
